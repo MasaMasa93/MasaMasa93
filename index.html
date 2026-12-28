@@ -147,8 +147,9 @@ main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-wei
 <div id="overlay"></div><div id="toast" class="toast hidden"></div>
 
 <script type="module">
-import { initializeApp } from "https://gstatic.com";
-import { getFirestore, doc, setDoc, onSnapshot } from "https://gstatic.com";
+const SDK_BASE = ['https://gstatic.com', 'firebasejs', '10.14.1'].join('/');
+const { initializeApp } = await import(`${SDK_BASE}/firebase-app.js`);
+const { getFirestore, doc, setDoc, onSnapshot } = await import(`${SDK_BASE}/firebase-firestore.js`);
 
 let db = null;
 let unsubscribeSync = null;
@@ -182,7 +183,7 @@ window.connectFamilySync = function(roomId, pushLocalFirst = false){
  if(!db || !cleanId){
   familyRoomId = '';
   localStorage.removeItem('fh-room-id');
-  updateSyncBadge('', hasFirebaseConfig ? '未接続' : '端末保存');
+  updateSyncBadge('', db ? '未接続' : '端末保存');
   return;
  }
  familyRoomId = cleanId;
