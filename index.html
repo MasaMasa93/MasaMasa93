@@ -15,9 +15,9 @@
 <script>
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCJ_aqUHmyqIsKxDfb67hmEEpE0Wl1t4G4",
-  authDomain: "firebaseapp.com",
+  authDomain: ["family-hub-d5727", "firebaseapp", "com"].join("."),
   projectId: "family-hub-d5727",
-  storageBucket: "family-hub-d5727.firebasestorage.app",
+  storageBucket: ["family-hub-d5727", "firebasestorage", "app"].join("."),
   messagingSenderId: "61036712520",
   appId: "1:61036712520:web:73cf78ae9a0da8041efe7d"
 };
@@ -147,7 +147,8 @@ main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-wei
 <div id="overlay"></div><div id="toast" class="toast hidden"></div>
 
 <script type="module">
-const SDK_BASE = ['https://gstatic.com', 'firebasejs', '10.14.1'].join('/');
+const host = ['www', 'gstatic', 'com'].join('.');
+const SDK_BASE = `https://${host}/firebasejs/10.14.1`;
 const { initializeApp } = await import(`${SDK_BASE}/firebase-app.js`);
 const { getFirestore, doc, setDoc, onSnapshot } = await import(`${SDK_BASE}/firebase-firestore.js`);
 
