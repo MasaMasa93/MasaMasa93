@@ -102,6 +102,12 @@ main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-wei
 .device-user-grid{display:flex;gap:8px;flex-wrap:wrap}
 .device-user-btn{display:inline-flex;align-items:center;gap:7px;border:2px solid var(--line);background:var(--white);border-radius:14px;padding:10px 15px;font-size:14px;font-weight:700;transition:all .15s}
 .device-user-btn.active{border-color:var(--text);background:#EFE6D6;box-shadow:var(--shadow)}
+.presence-list{display:flex;flex-direction:column;gap:8px}
+.presence-row{display:flex;align-items:center;justify-content:space-between;padding:11px 13px;border-radius:13px;background:#F8F5EF;border:1px solid #ECE4D8;gap:10px}
+.presence-left{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
+.presence-badge{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:#EAE2D5;color:var(--text);white-space:nowrap}
+.presence-badge.now{background:#DCE8DC;color:#2E5734}
+.presence-badge.never{background:#EFECE6;color:var(--muted);font-weight:500}
 .install-guide{background:#F8F5EF;border-radius:14px;padding:13px 15px;font-size:14px;line-height:1.65}
 .install-guide p{margin:5px 0}
 .sheet-backdrop{position:fixed;inset:0;background:#2e282278;z-index:10;display:flex;align-items:flex-end;justify-content:center}
@@ -152,40 +158,40 @@ main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-wei
 
 <script type="module">
 const host = ['www', 'gstatic', 'com'].join('.');
-const SDK_BASE = `https://${host}/firebasejs/10.14.1`;
-const { initializeApp } = await import(`\({SDK_BASE}/firebase-app.js`);
-const { getFirestore, doc, setDoc, onSnapshot } = await import(`\){SDK_BASE}/firebase-firestore.js`);
+const SDK_BASE = 'https://' + host + '/firebasejs/10.14.1';
+const { initializeApp } = await import(SDK_BASE + '/firebase-app.js');
+const { getFirestore, doc, setDoc, onSnapshot } = await import(SDK_BASE + '/firebase-firestore.js');
 
 let db = null;
 let unsubscribeSync = null;
 let familyRoomId = localStorage.getItem('fh-room-id') || '';
 let isApplyingRemote = false;
 
-function updateSyncBadge(state, text){
+function updateSyncBadge(state, text) {
   const dot = document.getElementById('sync-dot');
   const label = document.getElementById('sync-label');
-  if(!dot || !label) return;
+  if (!dot || !label) return;
   dot.className = 'sync-dot' + (state ? ' ' + state : '');
   label.textContent = text;
 }
 
 const hasFirebaseConfig = !!(FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId);
-if(hasFirebaseConfig){
-  try{
+if (hasFirebaseConfig) {
+  try {
     const app = initializeApp(FIREBASE_CONFIG);
     db = getFirestore(app);
-  }catch(e){
+  } catch (e) {
     console.error('Firebase初期化エラー:', e);
   }
 }
 
-window.connectFamilySync = function(roomId, pushLocalFirst = false){
+window.connectFamilySync = function(roomId, pushLocalFirst = false) {
   const cleanId = String(roomId || '').trim();
-  if(unsubscribeSync){
+  if (unsubscribeSync) {
     unsubscribeSync();
     unsubscribeSync = null;
   }
-  if(!db || !cleanId){
+  if (!db || !cleanId) {
     familyRoomId = '';
     localStorage.removeItem('fh-room-id');
     updateSyncBadge('', db ? '未接続' : '端末保存');
@@ -196,171 +202,226 @@ window.connectFamilySync = function(roomId, pushLocalFirst = false){
   updateSyncBadge('syncing', '接続中...');
 
   const ref = doc(db, 'families', cleanId);
-  if(pushLocalFirst){
+  if (pushLocalFirst) {
     setDoc(ref, { payload: JSON.stringify(window.getAppData()), updatedAt: Date.now() }, { merge: true }).catch(console.error);
   }
 
   unsubscribeSync = onSnapshot(ref, (snap) => {
-    if(snap.exists()){
+    if (snap.exists()) {
       const remote = snap.data();
-      if(remote && remote.payload){
-        try{
+      if (remote && remote.payload) {
+        try {
           const parsed = JSON.parse(remote.payload);
           isApplyingRemote = true;
           window.applyRemoteData(parsed);
           isApplyingRemote = false;
-        }catch(err){
+        } catch (err) {
           isApplyingRemote = false;
           console.error('同期データの読み込み失敗:', err);
         }
       }
-    }else{
+    } else {
       setDoc(ref, { payload: JSON.stringify(window.getAppData()), updatedAt: Date.now() }).catch(console.error);
     }
-    updateSyncBadge('online', `同期中: \({cleanId}`);
+    updateSyncBadge('online', '同期中: ' + cleanId);
+    if (typeof window.recordMyActivity === 'function') {
+      window.recordMyActivity(true);
+    }
   }, (err) => {
     console.error('Firestore監視エラー:', err);
     updateSyncBadge('', '同期エラー');
   });
 };
 
-window.pushToCloud = function(appData){
-  if(!db || !familyRoomId || isApplyingRemote) return;
-  updateSyncBadge('syncing', '保存中...');
+window.pushToCloud = function(appData, silent = false) {
+  if (!db || !familyRoomId || isApplyingRemote) return;
+  if (!silent) updateSyncBadge('syncing', '保存中...');
   const ref = doc(db, 'families', familyRoomId);
   setDoc(ref, { payload: JSON.stringify(appData), updatedAt: Date.now() })
-    .then(() => updateSyncBadge('online', `同期中: \){familyRoomId}`))
+    .then(() => {
+      if (!silent) updateSyncBadge('online', '同期中: ' + familyRoomId);
+    })
     .catch((err) => {
       console.error('クラウド保存エラー:', err);
       updateSyncBadge('', '保存エラー');
     });
 };
 
-window.getSyncState = function(){
+window.getSyncState = function() {
   return { hasFirebaseConfig: !!db, familyRoomId };
 };
 
-if(db && familyRoomId){
+if (db && familyRoomId) {
   window.connectFamilySync(familyRoomId, false);
-}else{
+} else {
   updateSyncBadge('', db ? '未接続' : '端末保存');
 }
-if(typeof render === 'function') render();
+if (typeof render === 'function') render();
 </script>
 
 <script>
-let deferredPrompt=null;
-window.addEventListener('beforeinstallprompt',e=>{
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
-  deferredPrompt=e;
-  if(page==='settings')render();
+  deferredPrompt = e;
+  if (page === 'settings') render();
 });
-window.addEventListener('appinstalled',()=>{
-  deferredPrompt=null;
+window.addEventListener('appinstalled', () => {
+  deferredPrompt = null;
   toast('ホーム画面にインストールされました！');
-  if(page==='settings')render();
+  if (page === 'settings') render();
 });
-function triggerInstall(){
-  if(!deferredPrompt)return;
+function triggerInstall() {
+  if (!deferredPrompt) return;
   deferredPrompt.prompt();
-  deferredPrompt.userChoice.then(()=>{deferredPrompt=null;render()});
+  deferredPrompt.userChoice.then(() => { deferredPrompt = null; render(); });
 }
-function isStandalone(){
-  return window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+function isStandalone() {
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 }
 
-const today=new Date();
-const iso=d=>`\({d.getFullYear()}-\){String(d.getMonth()+1).padStart(2,'0')}-\({String(d.getDate()).padStart(2,'0')}`;
-const parseISO=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
-const DAY_MS=24*60*60*1000;
-const PALETTE=['#A9B7A0','#CDAA9C','#D8BD83','#9EB7C7','#B8A6C9','#D6A2AD','#9FC2B8','#C7B299'];
+const today = new Date();
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const parseISO = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PALETTE = ['#A9B7A0', '#CDAA9C', '#D8BD83', '#9EB7C7', '#B8A6C9', '#D6A2AD', '#9FC2B8', '#C7B299'];
 
-const DEFAULT_MEMBERS=[
-  {id:'papa',name:'パパ',color:'#A9B7A0'},
-  {id:'mama',name:'ママ',color:'#CDAA9C'},
-  {id:'child',name:'子供',color:'#D8BD83'}
+const DEFAULT_MEMBERS = [
+  { id: 'papa', name: 'パパ', color: '#A9B7A0' },
+  { id: 'mama', name: 'ママ', color: '#CDAA9C' },
+  { id: 'child', name: '子供', color: '#D8BD83' }
 ];
 
-const seed={
-  members:DEFAULT_MEMBERS.map(m=>({...m})),
-  events:[
-    {id:1,title:'保育園',date:iso(today),start:'09:00',end:'17:00',member:'child',allDay:false,repeat:'weekly',repeatUntil:'',exDates:[]},
-    {id:2,title:'買い出し',date:iso(today),start:'18:00',end:'19:00',member:'mama',allDay:false,repeat:'none',repeatUntil:'',exDates:[]},
-    {id:3,title:'定例ミーティング',date:iso(new Date(today.getFullYear(),today.getMonth(),today.getDate()+1)),start:'10:00',end:'11:00',member:'papa',allDay:false,repeat:'none',repeatUntil:'',exDates:[]}
+const seed = {
+  members: DEFAULT_MEMBERS.map(m => ({ ...m })),
+  lastSeen: {},
+  events: [
+    { id: 1, title: '保育園', date: iso(today), start: '09:00', end: '17:00', member: 'child', allDay: false, repeat: 'weekly', repeatUntil: '', exDates: [] },
+    { id: 2, title: '買い出し', date: iso(today), start: '18:00', end: '19:00', member: 'mama', allDay: false, repeat: 'none', repeatUntil: '', exDates: [] },
+    { id: 3, title: '定例ミーティング', date: iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)), start: '10:00', end: '11:00', member: 'papa', allDay: false, repeat: 'none', repeatUntil: '', exDates: [] }
   ],
-  items:[
-    {id:1,name:'牛乳',qty:1,category:'食品・食材',assignee:'mama',memo:'低脂肪ではないもの',done:false,doneAt:null,created:Date.now()-5000},
-    {id:2,name:'食パン',qty:1,category:'食品・食材',assignee:'papa',memo:'',done:false,doneAt:null,created:Date.now()-4000},
-    {id:3,name:'おむつ',qty:1,category:'ベビー・子ども用品',assignee:'未指定',memo:'',done:false,doneAt:null,created:Date.now()-3000},
-    {id:4,name:'食器用洗剤',qty:2,category:'日用品',assignee:'未指定',memo:'',done:true,doneAt:Date.now()-2000,created:Date.now()-2000}
+  items: [
+    { id: 1, name: '牛乳', qty: 1, category: '食品・食材', assignee: 'mama', memo: '低脂肪ではないもの', done: false, doneAt: null, created: Date.now() - 5000 },
+    { id: 2, name: '食パン', qty: 1, category: '食品・食材', assignee: 'papa', memo: '', done: false, doneAt: null, created: Date.now() - 4000 },
+    { id: 3, name: 'おむつ', qty: 1, category: 'ベビー・子ども用品', assignee: '未指定', memo: '', done: false, doneAt: null, created: Date.now() - 3000 },
+    { id: 4, name: '食器用洗剤', qty: 2, category: '日用品', assignee: '未指定', memo: '', done: true, doneAt: Date.now() - 2000, created: Date.now() - 2000 }
   ],
-  history:[{id:1,name:'食器用洗剤',category:'日用品',date:iso(today),time:'08:30'}],
-  favorites:[{name:'牛乳',qty:1,category:'食品・食材'},{name:'卵',qty:1,category:'食品・食材'},{name:'食パン',qty:1,category:'食品・食材'},{name:'おむつ',qty:1,category:'ベビー・子ども用品'}]
+  history: [{ id: 1, name: '食器用洗剤', category: '日用品', date: iso(today), time: '08:30' }],
+  favorites: [
+    { name: '牛乳', qty: 1, category: '食品・食材' },
+    { name: '卵', qty: 1, category: '食品・食材' },
+    { name: '食パン', qty: 1, category: '食品・食材' },
+    { name: 'おむつ', qty: 1, category: 'ベビー・子ども用品' }
+  ]
 };
 
 let data;
-try{data=JSON.parse(localStorage.getItem('fh-data'))||seed}catch(e){data=seed}
+try { data = JSON.parse(localStorage.getItem('fh-data')) || seed; } catch (e) { data = seed; }
 
-let myMemberId=localStorage.getItem('fh-my-member')||'';
-function setMyMember(id){
-  myMemberId=id;
-  if(id)localStorage.setItem('fh-my-member',id);
-  else localStorage.removeItem('fh-my-member');
-  render();
-  toast(id?`このスマホを「\){memberName(id)}」に設定しました`:'端末の利用者設定を解除しました');
-}
+let myMemberId = localStorage.getItem('fh-my-member') || '';
+let lastHeartbeatSent = 0;
 
-function normalizeData(){
-  if(!Array.isArray(data.members)){
-    const oldObj=data.members||{papa:'パパ',mama:'ママ',child:'子供'};
-    data.members=DEFAULT_MEMBERS.map(def=>({
-      id:def.id,
-      name:oldObj[def.id]||def.name,
-      color:def.color
+function normalizeData() {
+  if (!Array.isArray(data.members)) {
+    const oldObj = data.members || { papa: 'パパ', mama: 'ママ', child: '子供' };
+    data.members = DEFAULT_MEMBERS.map(def => ({
+      id: def.id,
+      name: oldObj[def.id] || def.name,
+      color: def.color
     }));
   }
-  if(!data.members.length){
-    data.members=DEFAULT_MEMBERS.map(m=>({...m}));
+  if (!data.members.length) {
+    data.members = DEFAULT_MEMBERS.map(m => ({ ...m }));
   }
-  const validIds=new Set(data.members.map(m=>m.id));
-  const fallbackId=data.members[0].id;
-  const legacyMap={'パパ':'papa','ママ':'mama','子供':'child','みなと':'child'};
-  (data.events||[]).forEach(e=>{
-    if(legacyMap[e.member])e.member=legacyMap[e.member];
-    if(!validIds.has(e.member))e.member=fallbackId;
-    e.allDay=!!e.allDay;
-    if(!e.repeat)e.repeat='none';
-    if(!Array.isArray(e.exDates))e.exDates=[];
+  if (!data.lastSeen || typeof data.lastSeen !== 'object') {
+    data.lastSeen = {};
+  }
+  const validIds = new Set(data.members.map(m => m.id));
+  const fallbackId = data.members[0].id;
+  const legacyMap = { 'パパ': 'papa', 'ママ': 'mama', '子供': 'child', 'みなと': 'child' };
+  (data.events || []).forEach(e => {
+    if (legacyMap[e.member]) e.member = legacyMap[e.member];
+    if (!validIds.has(e.member)) e.member = fallbackId;
+    e.allDay = !!e.allDay;
+    if (!e.repeat) e.repeat = 'none';
+    if (!Array.isArray(e.exDates)) e.exDates = [];
   });
-  (data.items||[]).forEach(x=>{
-    if(legacyMap[x.assignee])x.assignee=legacyMap[x.assignee];
-    if(x.assignee!=='未指定'&&!validIds.has(x.assignee))x.assignee='未指定';
-    if(x.done&&!x.doneAt)x.doneAt=x.created||Date.now();
+  (data.items || []).forEach(x => {
+    if (legacyMap[x.assignee]) x.assignee = legacyMap[x.assignee];
+    if (x.assignee !== '未指定' && !validIds.has(x.assignee)) x.assignee = '未指定';
+    if (x.done && !x.doneAt) x.doneAt = x.created || Date.now();
   });
-  if(!Array.isArray(data.history))data.history=[];
-  if(!Array.isArray(data.favorites))data.favorites=[];
-  if(myMemberId&&!validIds.has(myMemberId)){
-    myMemberId='';
+  if (!Array.isArray(data.history)) data.history = [];
+  if (!Array.isArray(data.favorites)) data.favorites = [];
+  if (myMemberId && !validIds.has(myMemberId)) {
+    myMemberId = '';
     localStorage.removeItem('fh-my-member');
   }
 }
 normalizeData();
 
-window.getAppData=()=>data;
-window.applyRemoteData=(remoteData)=>{
-  if(!remoteData||typeof remoteData!=='object')return;
-  data=remoteData;
+// 最終ログイン時刻の記録（自分のスマホがアクティブな時に自動記録）
+window.recordMyActivity = function(force = false) {
+  if (!myMemberId || !findMember(myMemberId)) return;
+  const now = Date.now();
+  // 頻繁すぎる書き込みを防ぐ（強制時以外は45秒間隔）
+  if (!force && (now - lastHeartbeatSent) < 45000) return;
+  lastHeartbeatSent = now;
+  data.lastSeen = data.lastSeen || {};
+  data.lastSeen[myMemberId] = now;
+  localStorage.setItem('fh-data', JSON.stringify(data));
+  if (window.pushToCloud) window.pushToCloud(data, true);
+};
+
+function setMyMember(id) {
+  myMemberId = id;
+  if (id) {
+    localStorage.setItem('fh-my-member', id);
+    window.recordMyActivity(true);
+  } else {
+    localStorage.removeItem('fh-my-member');
+  }
+  render();
+  toast(id ? `このスマホを「${memberName(id)}」に設定しました` : '端末の利用者設定を解除しました');
+}
+
+// 相対時間フォーマット（たった今、5分前、1時間前、1日前 など）
+function formatRelativeTime(ts) {
+  if (!ts || typeof ts !== 'number') return { text: '未ログイン', isNow: false, never: true, exact: '記録なし' };
+  const diff = Math.max(0, Date.now() - ts);
+  const d = new Date(ts);
+  const exact = `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const sec = Math.floor(diff / 1000);
+  if (sec < 60) return { text: 'オンライン（たった今）', isNow: true, never: false, exact };
+  const min = Math.floor(sec / 60);
+  if (min < 60) return { text: `${min}分前`, isNow: min <= 2, never: false, exact };
+  const hour = Math.floor(min / 60);
+  if (hour < 24) return { text: `${hour}時間前`, isNow: false, never: false, exact };
+  const day = Math.floor(hour / 24);
+  if (day < 30) return { text: `${day}日前`, isNow: false, never: false, exact };
+  const monthCount = Math.floor(day / 30);
+  return { text: `${monthCount}か月前`, isNow: false, never: false, exact };
+}
+
+window.getAppData = () => data;
+window.applyRemoteData = (remoteData) => {
+  if (!remoteData || typeof remoteData !== 'object') return;
+  const localMyTs = (myMemberId && data.lastSeen) ? (data.lastSeen[myMemberId] || 0) : 0;
+  data = remoteData;
   normalizeData();
-  localStorage.setItem('fh-data',JSON.stringify(data));
+  if (myMemberId && localMyTs > (data.lastSeen[myMemberId] || 0)) {
+    data.lastSeen[myMemberId] = localMyTs;
+  }
+  localStorage.setItem('fh-data', JSON.stringify(data));
   render();
 };
 
-function purgeExpiredItems(){
-  if(!Array.isArray(data.items))return false;
-  const now=Date.now();
-  const before=data.items.length;
-  data.items=data.items.filter(x=>!(x.done&&x.doneAt&&(now-x.doneAt)>=DAY_MS));
-  if(data.items.length!==before){
+function purgeExpiredItems() {
+  if (!Array.isArray(data.items)) return false;
+  const now = Date.now();
+  const before = data.items.length;
+  data.items = data.items.filter(x => !(x.done && x.doneAt && (now - x.doneAt) >= DAY_MS));
+  if (data.items.length !== before) {
     save();
     return true;
   }
@@ -368,240 +429,247 @@ function purgeExpiredItems(){
 }
 purgeExpiredItems();
 
-let page='home',shoppingTab='list',month=new Date(today.getFullYear(),today.getMonth(),1),selectedDate=iso(today),memberFilter='all',expanded={'食品・食材':true,'日用品':true,'ベビー・子ども用品':true};
-const cats=['食品・食材','飲料','日用品','ベビー・子ども用品','医薬品・衛生用品','その他'];
+let page = 'home', shoppingTab = 'list', month = new Date(today.getFullYear(), today.getMonth(), 1), selectedDate = iso(today), memberFilter = 'all', expanded = { '食品・食材': true, '日用品': true, 'ベビー・子ども用品': true };
+const cats = ['食品・食材', '飲料', '日用品', 'ベビー・子ども用品', '医薬品・衛生用品', 'その他'];
 
-function findMember(id){return data.members.find(m=>m.id===id)}
-function memberName(id){const m=findMember(id);return m?m.name:(id||'未指定')}
-function memberColor(id){const m=findMember(id);return m?m.color:'#DED6C9'}
-function save(){
-  localStorage.setItem('fh-data',JSON.stringify(data));
-  if(window.pushToCloud)window.pushToCloud(data);
+function findMember(id) { return data.members.find(m => m.id === id); }
+function memberName(id) { const m = findMember(id); return m ? m.name : (id || '未指定'); }
+function memberColor(id) { const m = findMember(id); return m ? m.color : '#DED6C9'; }
+function save() {
+  if (myMemberId && findMember(myMemberId)) {
+    data.lastSeen = data.lastSeen || {};
+    data.lastSeen[myMemberId] = Date.now();
+    lastHeartbeatSent = Date.now();
+  }
+  localStorage.setItem('fh-data', JSON.stringify(data));
+  if (window.pushToCloud) window.pushToCloud(data, false);
 }
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function toast(t){let e=document.getElementById('toast');e.textContent=t;e.classList.remove('hidden');setTimeout(()=>e.classList.add('hidden'),2400)}
-function showPage(p){
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function toast(t) { let e = document.getElementById('toast'); e.textContent = t; e.classList.remove('hidden'); setTimeout(() => e.classList.add('hidden'), 2400); }
+function showPage(p) {
   purgeExpiredItems();
-  page=p;
-  document.querySelectorAll('.navitem').forEach(b=>b.classList.toggle('active',b.dataset.page===p));
+  window.recordMyActivity(false);
+  page = p;
+  document.querySelectorAll('.navitem').forEach(b => b.classList.toggle('active', b.dataset.page === p));
   render();
 }
-function render(){
+function render() {
   purgeExpiredItems();
-  if(memberFilter!=='all'&&!findMember(memberFilter))memberFilter='all';
-  if(myMemberId&&!findMember(myMemberId))myMemberId='';
-  let m=document.getElementById('main');
-  if(page==='home')m.innerHTML=homeHTML();
-  if(page==='calendar')m.innerHTML=calendarHTML();
-  if(page==='shopping')m.innerHTML=shoppingHTML();
-  if(page==='settings')m.innerHTML=settingsHTML();
+  if (memberFilter !== 'all' && !findMember(memberFilter)) memberFilter = 'all';
+  if (myMemberId && !findMember(myMemberId)) myMemberId = '';
+  let m = document.getElementById('main');
+  if (page === 'home') m.innerHTML = homeHTML();
+  if (page === 'calendar') m.innerHTML = calendarHTML();
+  if (page === 'shopping') m.innerHTML = shoppingHTML();
+  if (page === 'settings') m.innerHTML = settingsHTML();
 }
-function setMemberFilter(id){
-  memberFilter=(memberFilter===id)?'all':id;
+function setMemberFilter(id) {
+  memberFilter = (memberFilter === id) ? 'all' : id;
   render();
 }
-function filterBarHTML(){
+function filterBarHTML() {
   return `<div class="member-filter">
-    <button type="button" class="filter-chip \${memberFilter==='all'?'active':''}" onclick="setMemberFilter('all')">全員</button>
-    \${data.members.map(m=>`<button type="button" class="filter-chip ${memberFilter===m.id?'active':''}" onclick="setMemberFilter('${m.id}')"><i class="dot" style="background:${m.color}"></i>${esc(m.name)}</button>`).join('')}
+    <button type="button" class="filter-chip ${memberFilter === 'all' ? 'active' : ''}" onclick="setMemberFilter('all')">全員</button>
+    ${data.members.map(m => `<button type="button" class="filter-chip ${memberFilter === m.id ? 'active' : ''}" onclick="setMemberFilter('${m.id}')"><i class="dot" style="background:${m.color}"></i>${esc(m.name)}</button>`).join('')}
   </div>`;
 }
-function compareEventTime(a,b){
-  if(!!a.allDay!==!!b.allDay)return a.allDay?-1:1;
-  if(a.allDay)return 0;
-  return String(a.start||'').localeCompare(String(b.start||''));
+function compareEventTime(a, b) {
+  if (!!a.allDay !== !!b.allDay) return a.allDay ? -1 : 1;
+  if (a.allDay) return 0;
+  return String(a.start || '').localeCompare(String(b.start || ''));
 }
-function occursOnDate(e,targetStr){
-  if(e.exDates&&e.exDates.includes(targetStr))return false;
-  if(targetStr<e.date)return false;
-  if(e.repeatUntil&&targetStr>e.repeatUntil)return false;
-  const rep=e.repeat||'none';
-  if(rep==='none')return e.date===targetStr;
-  const base=parseISO(e.date);
-  const target=parseISO(targetStr);
-  if(rep==='daily')return true;
-  if(rep==='weekly'){
-    const diffDays=Math.round((target-base)/DAY_MS);
-    return diffDays>=0&&diffDays%7===0;
+function occursOnDate(e, targetStr) {
+  if (e.exDates && e.exDates.includes(targetStr)) return false;
+  if (targetStr < e.date) return false;
+  if (e.repeatUntil && targetStr > e.repeatUntil) return false;
+  const rep = e.repeat || 'none';
+  if (rep === 'none') return e.date === targetStr;
+  const base = parseISO(e.date);
+  const target = parseISO(targetStr);
+  if (rep === 'daily') return true;
+  if (rep === 'weekly') {
+    const diffDays = Math.round((target - base) / DAY_MS);
+    return diffDays >= 0 && diffDays % 7 === 0;
   }
-  if(rep==='monthly'){
-    return target.getDate()===base.getDate();
+  if (rep === 'monthly') {
+    return target.getDate() === base.getDate();
   }
   return false;
 }
-function eventsForDate(dateStr){
+function eventsForDate(dateStr) {
   return data.events
-    .filter(e=>(memberFilter==='all'||e.member===memberFilter)&&occursOnDate(e,dateStr))
-    .map(e=>({...e,occurrenceDate:dateStr}))
+    .filter(e => (memberFilter === 'all' || e.member === memberFilter) && occursOnDate(e, dateStr))
+    .map(e => ({ ...e, occurrenceDate: dateStr }))
     .sort(compareEventTime);
 }
-function formatDateJP(dateStr){
-  const [y,m,d]=dateStr.split('-').map(Number);
-  const w=['日','月','火','水','木','金','土'][new Date(y,m-1,d).getDay()];
-  return `\({y}年\){m}月\({d}日(\){w})`;
+function formatDateJP(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const w = ['日', '月', '火', '水', '木', '金', '土'][new Date(y, m - 1, d).getDay()];
+  return `${y}年${m}月${d}日(${w})`;
 }
-function homeHTML(){
-  const todays=eventsForDate(iso(today));
-  const preview=data.items.filter(x=>!x.done).sort((a,b)=>b.created-a.created).slice(0,5);
-  const me=myMemberId?findMember(myMemberId):null;
-  const myBadge=me?`<span class="my-badge" style="background:\${me.color}" onclick="showPage('settings')"><i class="dot" style="background:#2E2822"></i>\${esc(me.name)}のスマホ</span>`:'';
-  return `<h1 class="page-title">おかえりなさい\${me?`、${esc(me.name)}さん`:''}\({myBadge}</h1>\){filterBarHTML()}
-  <div class="grid-home"><section class="card"><div class="card-head"><h2>今月のカレンダー</h2><button class="pill" onclick="showPage('calendar')">開く →</button></div>\${miniCalendar()}</section>
-  <section class="card"><div class="card-head"><h2>今日の予定\${memberFilter!=='all'?`（${esc(memberName(memberFilter))}）`:''}</h2><span class="subtle">\({todays.length}件</span></div>\){todays.length?`<div class="event-list">${todays.slice(0,5).map(eventRow).join('')}</div>`:'<div class="empty">該当する予定はありません</div>'}<button class="secondary" style="width:100%;margin-top:12px" onclick="showPage('calendar')">カレンダーを見る</button></section></div>
-  \${preview.length?`<section class="card"><div class="card-head"><h2>買い物リスト</h2><button class="pill" onclick="showPage('shopping')">すべて見る →</button></div><div class="shopping-list">${preview.map(itemRow).join('')}</div></section>`:''}`;
+function homeHTML() {
+  const todays = eventsForDate(iso(today));
+  const preview = data.items.filter(x => !x.done).sort((a, b) => b.created - a.created).slice(0, 5);
+  const me = myMemberId ? findMember(myMemberId) : null;
+  const myBadge = me ? `<span class="my-badge" style="background:${me.color}" onclick="showPage('settings')"><i class="dot" style="background:#2E2822"></i>${esc(me.name)}のスマホ</span>` : '';
+  return `<h1 class="page-title">おかえりなさい${me ? `、${esc(me.name)}さん` : ''}${myBadge}</h1>${filterBarHTML()}
+  <div class="grid-home"><section class="card"><div class="card-head"><h2>今月のカレンダー</h2><button class="pill" onclick="showPage('calendar')">開く →</button></div>${miniCalendar()}</section>
+  <section class="card"><div class="card-head"><h2>今日の予定${memberFilter !== 'all' ? `（${esc(memberName(memberFilter))}）` : ''}</h2><span class="subtle">${todays.length}件</span></div>${todays.length ? `<div class="event-list">${todays.slice(0, 5).map(eventRow).join('')}</div>` : '<div class="empty">該当する予定はありません</div>'}<button class="secondary" style="width:100%;margin-top:12px" onclick="showPage('calendar')">カレンダーを見る</button></section></div>
+  ${preview.length ? `<section class="card"><div class="card-head"><h2>買い物リスト</h2><button class="pill" onclick="showPage('shopping')">すべて見る →</button></div><div class="shopping-list">${preview.map(itemRow).join('')}</div></section>` : ''}`;
 }
-function miniCalendar(){
-  let y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),days=[];
-  for(let i=0;i<35;i++){let d=new Date(start);d.setDate(start.getDate()+i);days.push(d)}
-  return `<div class="calendar-toolbar"><strong>\({y}年 \){m+1}月</strong><div class="arrows"><button onclick="changeMonth(-1)">‹</button><button onclick="changeMonth(1)">›</button></div></div><div class="calendar">\({['日','月','火','水','木','金','土'].map(x=>`<div class="dayname">${x}</div>`).join('')}\){days.map(d=>{let ds=iso(d),ev=eventsForDate(ds);return `<div class="day ${d.getMonth()!==m?'other':''} ${ds===iso(today)?'today':''}" onclick="selectedDate='${ds}';showPage('calendar')"><div class="daynum">${d.getDate()}</div>${ev.slice(0,2).map(e=>`<span class="event-dot" style="background:\({memberColor(e.member)}">\){esc(e.title)}</span>`).join('')}${ev.length>2?`<span class="more-count">+\${ev.length-2}</span>`:''}</div>`}).join('')}</div>`;
+function miniCalendar() {
+  let y = month.getFullYear(), m = month.getMonth(), first = new Date(y, m, 1), start = new Date(y, m, 1 - first.getDay()), days = [];
+  for (let i = 0; i < 35; i++) { let d = new Date(start); d.setDate(start.getDate() + i); days.push(d); }
+  return `<div class="calendar-toolbar"><strong>${y}年 ${m + 1}月</strong><div class="arrows"><button onclick="changeMonth(-1)">‹</button><button onclick="changeMonth(1)">›</button></div></div><div class="calendar">${['日', '月', '火', '水', '木', '金', '土'].map(x => `<div class="dayname">${x}</div>`).join('')}${days.map(d => { let ds = iso(d), ev = eventsForDate(ds); return `<div class="day ${d.getMonth() !== m ? 'other' : ''} ${ds === iso(today) ? 'today' : ''}" onclick="selectedDate='${ds}';showPage('calendar')"><div class="daynum">${d.getDate()}</div>${ev.slice(0, 2).map(e => `<span class="event-dot" style="background:${memberColor(e.member)}">${esc(e.title)}</span>`).join('')}${ev.length > 2 ? `<span class="more-count">+${ev.length - 2}</span>` : ''}</div>`; }).join('')}</div>`;
 }
-function eventRow(e){
-  const occ=e.occurrenceDate||e.date;
-  const repMark=(e.repeat&&e.repeat!=='none')?'<span class="repeat-badge" title="定期予定">↻</span>':'';
-  return `<div class="event-row" onclick="openEvent(\({e.id},'\){occ}')"><span class="event-time">\${e.allDay?'終日':esc(e.start)}</span><span class="event-name">\({esc(e.title)}\){repMark}</span><span class="member-tag" style="background:\({memberColor(e.member)}">\){esc(memberName(e.member))}</span></div>`;
+function eventRow(e) {
+  const occ = e.occurrenceDate || e.date;
+  const repMark = (e.repeat && e.repeat !== 'none') ? '<span class="repeat-badge" title="定期予定">↻</span>' : '';
+  return `<div class="event-row" onclick="openEvent(${e.id},'${occ}')"><span class="event-time">${e.allDay ? '終日' : esc(e.start)}</span><span class="event-name">${esc(e.title)}${repMark}</span><span class="member-tag" style="background:${memberColor(e.member)}">${esc(memberName(e.member))}</span></div>`;
 }
-function itemRow(x){
-  const assigneeLabel=x.assignee&&x.assignee!=='未指定'?memberName(x.assignee):'未指定';
-  return `<div class="shop-row"><input type="checkbox" \({x.done?'checked':''} onchange="toggleItem(\){x.id})"><span class="shop-name \${x.done?'done':''}" onclick="openItem(\({x.id})">\){esc(x.name)}</span><span class="qty">×\${x.qty}</span><span class="subtle">\${esc(assigneeLabel)}</span></div>`;
+function itemRow(x) {
+  const assigneeLabel = x.assignee && x.assignee !== '未指定' ? memberName(x.assignee) : '未指定';
+  return `<div class="shop-row"><input type="checkbox" ${x.done ? 'checked' : ''} onchange="toggleItem(${x.id})"><span class="shop-name ${x.done ? 'done' : ''}" onclick="openItem(${x.id})">${esc(x.name)}</span><span class="qty">×${x.qty}</span><span class="subtle">${esc(assigneeLabel)}</span></div>`;
 }
-function calendarHTML(){
-  let y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),days=[];
-  for(let i=0;i<35;i++){let d=new Date(start);d.setDate(start.getDate()+i);days.push(d)}
-  const dayEvents=eventsForDate(selectedDate);
+function calendarHTML() {
+  let y = month.getFullYear(), m = month.getMonth(), first = new Date(y, m, 1), start = new Date(y, m, 1 - first.getDay()), days = [];
+  for (let i = 0; i < 35; i++) { let d = new Date(start); d.setDate(start.getDate() + i); days.push(d); }
+  const dayEvents = eventsForDate(selectedDate);
   return `<h1 class="page-title">カレンダー</h1>
   <section class="card">
-    <div class="calendar-toolbar"><strong>\({y}年 \){m+1}月</strong><div class="arrows"><button onclick="changeMonth(-1)">‹</button><button onclick="goToday()">今日</button><button onclick="changeMonth(1)">›</button></div></div>
-    \${filterBarHTML()}
-    <div class="calendar">\({['日','月','火','水','木','金','土'].map(x=>`<div class="dayname">${x}</div>`).join('')}\){days.map(d=>{let ds=iso(d),ev=eventsForDate(ds);return `<div class="day ${d.getMonth()!==m?'other':''} ${ds===iso(today)?'today':''} ${ds===selectedDate?'selected':''}" onclick="selectDate('${ds}')"><div class="daynum">${d.getDate()}</div>${ev.slice(0,2).map(e=>`<span class="event-dot" style="background:\({memberColor(e.member)}">\){esc(e.title)}</span>`).join('')}${ev.length>2?`<span class="more-count">+\${ev.length-2}</span>`:''}</div>`}).join('')}</div>
+    <div class="calendar-toolbar"><strong>${y}年 ${m + 1}月</strong><div class="arrows"><button onclick="changeMonth(-1)">‹</button><button onclick="goToday()">今日</button><button onclick="changeMonth(1)">›</button></div></div>
+    ${filterBarHTML()}
+    <div class="calendar">${['日', '月', '火', '水', '木', '金', '土'].map(x => `<div class="dayname">${x}</div>`).join('')}${days.map(d => { let ds = iso(d), ev = eventsForDate(ds); return `<div class="day ${d.getMonth() !== m ? 'other' : ''} ${ds === iso(today) ? 'today' : ''} ${ds === selectedDate ? 'selected' : ''}" onclick="selectDate('${ds}')"><div class="daynum">${d.getDate()}</div>${ev.slice(0, 2).map(e => `<span class="event-dot" style="background:${memberColor(e.member)}">${esc(e.title)}</span>`).join('')}${ev.length > 2 ? `<span class="more-count">+${ev.length - 2}</span>` : ''}</div>`; }).join('')}</div>
   </section>
   <div class="card">
-    <div class="card-head"><h2>\({formatDateJP(selectedDate)} の予定\){memberFilter!=='all'?`（${esc(memberName(memberFilter))}）`:''}</h2><button class="primary" onclick="openEvent(null,'\${selectedDate}')">＋ 追加</button></div>
-    \${dayEvents.length?`<div class="event-list">${dayEvents.map(eventRow).join('')}</div>`:'<div class="empty">該当する予定はありません</div>'}
+    <div class="card-head"><h2>${formatDateJP(selectedDate)} の予定${memberFilter !== 'all' ? `（${esc(memberName(memberFilter))}）` : ''}</h2><button class="primary" onclick="openEvent(null,'${selectedDate}')">＋ 追加</button></div>
+    ${dayEvents.length ? `<div class="event-list">${dayEvents.map(eventRow).join('')}</div>` : '<div class="empty">該当する予定はありません</div>'}
   </div>`;
 }
-function selectDate(ds){selectedDate=ds;render()}
-function goToday(){month=new Date(today.getFullYear(),today.getMonth(),1);selectedDate=iso(today);render()}
-function changeMonth(n){month.setMonth(month.getMonth()+n);render()}
+function selectDate(ds) { selectedDate = ds; render(); }
+function goToday() { month = new Date(today.getFullYear(), today.getMonth(), 1); selectedDate = iso(today); render(); }
+function changeMonth(n) { month.setMonth(month.getMonth() + n); render(); }
 
-function shoppingHTML(){
-  let count=data.items.filter(x=>!x.done).length;
-  return `<h1 class="page-title">買い物リスト <span class="subtle">\${count}件</span></h1><div class="tabs"><button class="\${shoppingTab==='list'?'active':''}" onclick="shoppingTab='list';render()">買い物リスト</button><button class="\${shoppingTab==='history'?'active':''}" onclick="shoppingTab='history';render()">購入履歴</button></div>
-  \${shoppingTab==='list'?`<div class="list-actions" style="margin-bottom:12px"><button class="primary" onclick="openItem()">＋ 商品を追加</button><button class="secondary" onclick="favoritesSheet()">定番商品から追加</button></div>${cats.map(cat=>{let arr=data.items.filter(x=>(x.category||'その他')===cat).sort((a,b)=>(a.done-b.done)||b.created-a.created);if(!arr.length)return '';return `<section class="card"><div class="category-head" onclick="expanded['\({cat}']=!expanded['\){cat}'];render()"><span>\({expanded[cat]?'▾':'▸'}\){cat} <span class="subtle">(\${arr.length})</span></span><span class="subtle">\({arr.filter(x=>!x.done).length}件 未購入</span></div>\){expanded[cat]?`<div class="shopping-list">${arr.map(itemRow).join('')}</div>`:''}</section>`}).join('')||'<div class="empty">買い物リストは空です</div>'}`
-  :historyHTML()}`;
+function shoppingHTML() {
+  let count = data.items.filter(x => !x.done).length;
+  return `<h1 class="page-title">買い物リスト <span class="subtle">${count}件</span></h1><div class="tabs"><button class="${shoppingTab === 'list' ? 'active' : ''}" onclick="shoppingTab='list';render()">買い物リスト</button><button class="${shoppingTab === 'history' ? 'active' : ''}" onclick="shoppingTab='history';render()">購入履歴</button></div>
+  ${shoppingTab === 'list' ? `<div class="list-actions" style="margin-bottom:12px"><button class="primary" onclick="openItem()">＋ 商品を追加</button><button class="secondary" onclick="favoritesSheet()">定番商品から追加</button></div>${cats.map(cat => { let arr = data.items.filter(x => (x.category || 'その他') === cat).sort((a, b) => (a.done - b.done) || b.created - a.created); if (!arr.length) return ''; return `<section class="card"><div class="category-head" onclick="expanded['${cat}']=!expanded['${cat}'];render()"><span>${expanded[cat] ? '▾' : '▸'} ${cat} <span class="subtle">(${arr.length})</span></span><span class="subtle">${arr.filter(x => !x.done).length}件 未購入</span></div>${expanded[cat] ? `<div class="shopping-list">${arr.map(itemRow).join('')}</div>` : ''}</section>`; }).join('') || '<div class="empty">買い物リストは空です</div>'}`
+  : historyHTML()}`;
 }
-function historyHTML(){
-  if(!data.history.length)return '<div class="card empty" style="min-height:180px">購入履歴はまだありません</div>';
-  let groups={};
-  data.history.slice().sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)).forEach(h=>(groups[h.date]??=[]).push(h));
-  return Object.keys(groups).sort().reverse().map(d=>`<div class="history-day">\${d.replaceAll('-','/')}</div><section class="card">\${groups[d].map(h=>`<div class="shop-row"><span class="shop-name">${esc(h.name)}</span><span class="subtle">${esc(h.time)}</span><button class="secondary" onclick="readd(${h.id})">再追加</button></div>`).join('')}</section>`).join('');
+function historyHTML() {
+  if (!data.history.length) return '<div class="card empty" style="min-height:180px">購入履歴はまだありません</div>';
+  let groups = {};
+  data.history.slice().sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)).forEach(h => (groups[h.date] ??= []).push(h));
+  return Object.keys(groups).sort().reverse().map(d => `<div class="history-day">${d.replaceAll('-', '/')}</div><section class="card">${groups[d].map(h => `<div class="shop-row"><span class="shop-name">${esc(h.name)}</span><span class="subtle">${esc(h.time)}</span><button class="secondary" onclick="readd(${h.id})">再追加</button></div>`).join('')}</section>`).join('');
 }
-function toggleItem(id){
-  let x=data.items.find(x=>x.id===id);
-  if(!x)return;
-  x.done=!x.done;
-  if(x.done){
-    x.doneAt=Date.now();
-    let d=new Date();
-    data.history.push({id:Date.now(),name:x.name,category:x.category,date:iso(d),time:d.toTimeString().slice(0,5)});
+function toggleItem(id) {
+  let x = data.items.find(x => x.id === id);
+  if (!x) return;
+  x.done = !x.done;
+  if (x.done) {
+    x.doneAt = Date.now();
+    let d = new Date();
+    data.history.push({ id: Date.now(), name: x.name, category: x.category, date: iso(d), time: d.toTimeString().slice(0, 5) });
     toast('購入済みにしました（24時間後にリストから自動削除）');
-  }else{
-    x.doneAt=null;
-    let i=data.history.findIndex(h=>h.name===x.name&&h.category===x.category);
-    if(i>=0)data.history.splice(i,1);
+  } else {
+    x.doneAt = null;
+    let i = data.history.findIndex(h => h.name === x.name && h.category === x.category);
+    if (i >= 0) data.history.splice(i, 1);
     toast('未購入に戻しました');
   }
   save();
   render();
 }
-function openSheet(content){document.getElementById('overlay').innerHTML=`<div class="sheet-backdrop" onclick="if(event.target===this)closeSheet()"><div class="sheet">\({content}</div></div>`}
-function closeSheet(){document.getElementById('overlay').innerHTML=''}
+function openSheet(content) { document.getElementById('overlay').innerHTML = `<div class="sheet-backdrop" onclick="if(event.target===this)closeSheet()"><div class="sheet">${content}</div></div>`; }
+function closeSheet() { document.getElementById('overlay').innerHTML = ''; }
 
-function openItem(id){
-  let x=id?data.items.find(x=>x.id===id):null;
-  const assigneeOpts=[{v:'未指定',l:'未指定'},...data.members.map(m=>({v:m.id,l:m.name}))];
-  const defaultAssignee=x?x.assignee:(myMemberId||'未指定');
-  openSheet(`<h2>\){x?'商品を編集':'商品を追加'}</h2><form onsubmit="return false;">
-    <label class="field">商品名<input name="name" required value="\${esc(x?.name||'')}" placeholder="例：牛乳"></label>
-    <label class="field">数量<input name="qty" type="number" min="1" value="\${x?.qty||1}"></label>
+function openItem(id) {
+  let x = id ? data.items.find(x => x.id === id) : null;
+  const assigneeOpts = [{ v: '未指定', l: '未指定' }, ...data.members.map(m => ({ v: m.id, l: m.name }))];
+  const defaultAssignee = x ? x.assignee : (myMemberId || '未指定');
+  openSheet(`<h2>${x ? '商品を編集' : '商品を追加'}</h2><form onsubmit="return false;">
+    <label class="field">商品名<input name="name" required value="${esc(x?.name || '')}" placeholder="例：牛乳"></label>
+    <label class="field">数量<input name="qty" type="number" min="1" value="${x?.qty || 1}"></label>
     <details open><summary style="font-weight:700;font-size:14px;padding:6px 0;cursor:pointer">詳細設定</summary>
-      <label class="field">カテゴリー<select name="category">\${cats.map(c=>`<option ${x?.category===c?'selected':''}>${c}</option>`).join('')}</select></label>
-      <label class="field">購入担当者<select name="assignee">\${assigneeOpts.map(o=>`<option value="${o.v}" ${(defaultAssignee===o.v)?'selected':''}>${esc(o.l)}</option>`).join('')}</select></label>
-      <label class="field">メモ<textarea name="memo" rows="2">\${esc(x?.memo||'')}</textarea></label>
+      <label class="field">カテゴリー<select name="category">${cats.map(c => `<option ${x?.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label class="field">購入担当者<select name="assignee">${assigneeOpts.map(o => `<option value="${o.v}" ${(defaultAssignee === o.v) ? 'selected' : ''}>${esc(o.l)}</option>`).join('')}</select></label>
+      <label class="field">メモ<textarea name="memo" rows="2">${esc(x?.memo || '')}</textarea></label>
     </details>
     <label class="check-row"><input type="checkbox" name="favorite"> 定番商品にも登録する</label>
-    <div class="sheet-actions">\${x?`<button type="button" class="secondary" onclick="deleteItem(${id})">削除</button>`:''}<button type="button" class="secondary" onclick="closeSheet()">キャンセル</button><button type="button" class="primary" onclick="saveItem(this.closest('form'),\${id||'null'})">保存</button></div>
+    <div class="sheet-actions">${x ? `<button type="button" class="secondary" onclick="deleteItem(${id})">削除</button>` : ''}<button type="button" class="secondary" onclick="closeSheet()">キャンセル</button><button type="button" class="primary" onclick="saveItem(this.closest('form'),${id || 'null'})">保存</button></div>
   </form>`);
 }
-function saveItem(form,id){
-  try{
-    const f=new FormData(form);
-    const name=String(f.get('name')||'').trim();
-    const qty=Math.max(1,Number(f.get('qty')||1));
-    const category=String(f.get('category')||'その他');
-    const assignee=String(f.get('assignee')||'未指定');
-    if(!name){toast('商品名を入力してください');form.querySelector('[name="name"]').focus();return false}
-    const dup=data.items.some(x=>String(x.name).toLowerCase()===name.toLowerCase()&&x.id!==id);
-    if(dup&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return false;
-    const existing=id?data.items.find(x=>x.id===id):null;
-    if(id&&!existing){toast('編集対象の商品が見つかりません');return false}
-    const now=Date.now();
-    const obj={id:id||now,name,qty,category,assignee,memo:String(f.get('memo')||''),done:existing?existing.done:false,doneAt:existing?existing.doneAt:null,created:existing?existing.created:now};
-    if(id){const i=data.items.findIndex(x=>x.id===id);data.items[i]=obj}else data.items.push(obj);
-    if(f.get('favorite')){const i=data.favorites.findIndex(x=>x.name.toLowerCase()===name.toLowerCase());if(i<0)data.favorites.push({name,qty,category})}
-    save();closeSheet();render();toast('商品を保存しました');return true;
-  }catch(err){console.error(err);toast('保存に失敗しました');return false}
+function saveItem(form, id) {
+  try {
+    const f = new FormData(form);
+    const name = String(f.get('name') || '').trim();
+    const qty = Math.max(1, Number(f.get('qty') || 1));
+    const category = String(f.get('category') || 'その他');
+    const assignee = String(f.get('assignee') || '未指定');
+    if (!name) { toast('商品名を入力してください'); form.querySelector('[name="name"]').focus(); return false; }
+    const dup = data.items.some(x => String(x.name).toLowerCase() === name.toLowerCase() && x.id !== id);
+    if (dup && !confirm('同じ商品名がリストにあります。別の商品として追加しますか？')) return false;
+    const existing = id ? data.items.find(x => x.id === id) : null;
+    if (id && !existing) { toast('編集対象の商品が見つかりません'); return false; }
+    const now = Date.now();
+    const obj = { id: id || now, name, qty, category, assignee, memo: String(f.get('memo') || ''), done: existing ? existing.done : false, doneAt: existing ? existing.doneAt : null, created: existing ? existing.created : now };
+    if (id) { const i = data.items.findIndex(x => x.id === id); data.items[i] = obj; } else data.items.push(obj);
+    if (f.get('favorite')) { const i = data.favorites.findIndex(x => x.name.toLowerCase() === name.toLowerCase()); if (i < 0) data.favorites.push({ name, qty, category }); }
+    save(); closeSheet(); render(); toast('商品を保存しました'); return true;
+  } catch (err) { console.error(err); toast('保存に失敗しました'); return false; }
 }
-function deleteItem(id){let x=data.items.find(x=>x.id===id);if(!x)return;data.items=data.items.filter(x=>x.id!==id);save();closeSheet();render();toast('削除しました')}
-function favoritesSheet(){openSheet(`<h2>定番商品から追加</h2><div class="shopping-list">\${data.favorites.map((f,i)=>`<div class="shop-row"><span class="shop-name">${esc(f.name)}</span><span class="qty">×${f.qty||1}</span><button class="secondary" onclick="addFavorite(${i})">追加</button></div>`).join('')}</div><div class="sheet-actions"><button class="secondary" onclick="closeSheet()">閉じる</button></div>`)}
-function addFavorite(i){let f=data.favorites[i];if(data.items.some(x=>x.name.toLowerCase()===f.name.toLowerCase())&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return;data.items.push({id:Date.now(),name:f.name,qty:f.qty||1,category:f.category||'その他',assignee:myMemberId||'未指定',memo:'',done:false,doneAt:null,created:Date.now()});save();closeSheet();render();toast('商品を追加しました')}
-function readd(id){let h=data.history.find(x=>x.id===id);if(!h)return;if(data.items.some(x=>x.name.toLowerCase()===h.name.toLowerCase())&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return;let fav=confirm('定番商品にも登録しますか？');data.items.push({id:Date.now(),name:h.name,qty:1,category:h.category||'その他',assignee:myMemberId||'未指定',memo:'',done:false,doneAt:null,created:Date.now()});if(fav&&!data.favorites.some(x=>x.name===h.name))data.favorites.push({name:h.name,qty:1,category:h.category});save();render();toast('商品を再追加しました')}
+function deleteItem(id) { let x = data.items.find(x => x.id === id); if (!x) return; data.items = data.items.filter(x => x.id !== id); save(); closeSheet(); render(); toast('削除しました'); }
+function favoritesSheet() { openSheet(`<h2>定番商品から追加</h2><div class="shopping-list">${data.favorites.map((f, i) => `<div class="shop-row"><span class="shop-name">${esc(f.name)}</span><span class="qty">×${f.qty || 1}</span><button class="secondary" onclick="addFavorite(${i})">追加</button></div>`).join('')}</div><div class="sheet-actions"><button class="secondary" onclick="closeSheet()">閉じる</button></div>`); }
+function addFavorite(i) { let f = data.favorites[i]; if (data.items.some(x => x.name.toLowerCase() === f.name.toLowerCase()) && !confirm('同じ商品名がリストにあります。別の商品として追加しますか？')) return; data.items.push({ id: Date.now(), name: f.name, qty: f.qty || 1, category: f.category || 'その他', assignee: myMemberId || '未指定', memo: '', done: false, doneAt: null, created: Date.now() }); save(); closeSheet(); render(); toast('商品を追加しました'); }
+function readd(id) { let h = data.history.find(x => x.id === id); if (!h) return; if (data.items.some(x => x.name.toLowerCase() === h.name.toLowerCase()) && !confirm('同じ商品名がリストにあります。別の商品として追加しますか？')) return; let fav = confirm('定番商品にも登録しますか？'); data.items.push({ id: Date.now(), name: h.name, qty: 1, category: h.category || 'その他', assignee: myMemberId || '未指定', memo: '', done: false, doneAt: null, created: Date.now() }); if (fav && !data.favorites.some(x => x.name === h.name)) data.favorites.push({ name: h.name, qty: 1, category: h.category }); save(); render(); toast('商品を再追加しました'); }
 
-function toggleAllDayInputs(cb){
-  const form=cb.closest('form');
-  const disabled=cb.checked;
-  form.querySelector('[name="start"]').disabled=disabled;
-  form.querySelector('[name="end"]').disabled=disabled;
+function toggleAllDayInputs(cb) {
+  const form = cb.closest('form');
+  const disabled = cb.checked;
+  form.querySelector('[name="start"]').disabled = disabled;
+  form.querySelector('[name="end"]').disabled = disabled;
 }
-function toggleRepeatUI(sel){
-  const form=sel.closest('form');
-  const isNone=sel.value==='none';
-  const untilWrap=form.querySelector('.repeat-until-wrap');
-  const scopeBox=form.querySelector('.scope-box');
-  const cancelNotice=form.querySelector('.cancel-notice');
-  if(untilWrap)untilWrap.classList.toggle('hidden',isNone);
-  if(scopeBox)scopeBox.classList.toggle('hidden',isNone);
-  if(cancelNotice)cancelNotice.classList.toggle('hidden',!isNone);
+function toggleRepeatUI(sel) {
+  const form = sel.closest('form');
+  const isNone = sel.value === 'none';
+  const untilWrap = form.querySelector('.repeat-until-wrap');
+  const scopeBox = form.querySelector('.scope-box');
+  const cancelNotice = form.querySelector('.cancel-notice');
+  if (untilWrap) untilWrap.classList.toggle('hidden', isNone);
+  if (scopeBox) scopeBox.classList.toggle('hidden', isNone);
+  if (cancelNotice) cancelNotice.classList.toggle('hidden', !isNone);
 }
-function openEvent(id,occurrenceDate){
-  let e=id?data.events.find(x=>x.id===id):null;
-  const targetDate=occurrenceDate||e?.date||selectedDate||iso(today);
-  const isAllDay=!!e?.allDay;
-  const rep=e?.repeat||'none';
-  const isRecurring=!!(e&&rep!=='none');
-  const defaultMember=e?.member||(memberFilter!=='all'?memberFilter:(myMemberId||data.members[0]?.id))||'papa';
-  openSheet(`<h2>\${e?'予定を編集':'予定を追加'}</h2><form onsubmit="return false;">
-    <label class="field">予定タイトル<input name="title" required value="\${esc(e?.title||'')}" placeholder="例：スイミング教室"></label>
-    <label class="field">日付<input name="date" type="date" required value="\${targetDate}"></label>
-    <label class="check-row"><input type="checkbox" name="allDay" \${isAllDay?'checked':''} onchange="toggleAllDayInputs(this)"> 終日の予定にする</label>
+function openEvent(id, occurrenceDate) {
+  let e = id ? data.events.find(x => x.id === id) : null;
+  const targetDate = occurrenceDate || e?.date || selectedDate || iso(today);
+  const isAllDay = !!e?.allDay;
+  const rep = e?.repeat || 'none';
+  const isRecurring = !!(e && rep !== 'none');
+  const defaultMember = e?.member || (memberFilter !== 'all' ? memberFilter : (myMemberId || data.members[0]?.id)) || 'papa';
+  openSheet(`<h2>${e ? '予定を編集' : '予定を追加'}</h2><form onsubmit="return false;">
+    <label class="field">予定タイトル<input name="title" required value="${esc(e?.title || '')}" placeholder="例：スイミング教室"></label>
+    <label class="field">日付<input name="date" type="date" required value="${targetDate}"></label>
+    <label class="check-row"><input type="checkbox" name="allDay" ${isAllDay ? 'checked' : ''} onchange="toggleAllDayInputs(this)"> 終日の予定にする</label>
     <div class="two-col">
-      <label class="field">開始時刻<input name="start" type="time" value="\({e?.start||'09:00'}" \){isAllDay?'disabled':''}></label>
-      <label class="field">終了時刻<input name="end" type="time" value="\({e?.end||'10:00'}" \){isAllDay?'disabled':''}></label>
+      <label class="field">開始時刻<input name="start" type="time" value="${e?.start || '09:00'}" ${isAllDay ? 'disabled' : ''}></label>
+      <label class="field">終了時刻<input name="end" type="time" value="${e?.end || '10:00'}" ${isAllDay ? 'disabled' : ''}></label>
     </div>
     <div class="two-col">
       <label class="field">繰り返し
         <select name="repeat" onchange="toggleRepeatUI(this)">
-          <option value="none" \${rep==='none'?'selected':''}>繰り返さない</option>
-          <option value="daily" \${rep==='daily'?'selected':''}>毎日</option>
-          <option value="weekly" \${rep==='weekly'?'selected':''}>毎週</option>
-          <option value="monthly" \${rep==='monthly'?'selected':''}>毎月</option>
+          <option value="none" ${rep === 'none' ? 'selected' : ''}>繰り返さない</option>
+          <option value="daily" ${rep === 'daily' ? 'selected' : ''}>毎日</option>
+          <option value="weekly" ${rep === 'weekly' ? 'selected' : ''}>毎週</option>
+          <option value="monthly" ${rep === 'monthly' ? 'selected' : ''}>毎月</option>
         </select>
       </label>
-      <label class="field repeat-until-wrap \${rep==='none'?'hidden':''}">繰り返し終了日（任意）
-        <input name="repeatUntil" type="date" value="\${esc(e?.repeatUntil||'')}">
+      <label class="field repeat-until-wrap ${rep === 'none' ? 'hidden' : ''}">繰り返し終了日（任意）
+        <input name="repeatUntil" type="date" value="${esc(e?.repeatUntil || '')}">
       </label>
     </div>
-    <label class="field">参加メンバー<select name="member">\${data.members.map(m=>`<option value="${m.id}" ${defaultMember===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
-    <label class="field">メモ<textarea name="memo" rows="2">\({esc(e?.memo\vert{}\vert{}'')}</textarea></label>\){isRecurring?`
+    <label class="field">参加メンバー<select name="member">${data.members.map(m => `<option value="${m.id}" ${defaultMember === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+    <label class="field">メモ<textarea name="memo" rows="2">${esc(e?.memo || '')}</textarea></label>
+    ${isRecurring ? `
       <div class="scope-box">
         <strong>定期予定の反映範囲：</strong>
         <label><input type="radio" name="editScope" value="single" checked> この日（${targetDate}）の予定だけ</label>
@@ -610,39 +678,39 @@ function openEvent(id,occurrenceDate){
       <div class="cancel-notice hidden">
         ※ 繰り返し設定が解除されるため、自動追加されていた他の日の予定はすべて自動的に削除されます。
       </div>
-    `:''}
+    ` : ''}
     <div class="sheet-actions">
-      \${e?`<button type="button" class="secondary" onclick="deleteEvent(${id},'${targetDate}',this.closest('form'))">削除</button>`:''}
+      ${e ? `<button type="button" class="secondary" onclick="deleteEvent(${id},'${targetDate}',this.closest('form'))">削除</button>` : ''}
       <button type="button" class="secondary" onclick="closeSheet()">キャンセル</button>
-      <button type="button" class="primary" onclick="saveEvent(this.closest('form'),\({id\vert{}\vert{}'null'},'\){targetDate}')">保存</button>
+      <button type="button" class="primary" onclick="saveEvent(this.closest('form'),${id || 'null'},'${targetDate}')">保存</button>
     </div>
   </form>`);
 }
-function saveEvent(form,id,occurrenceDate){
-  try{
-    const f=new FormData(form);
-    const title=String(f.get('title')||'').trim();
-    const date=String(f.get('date')||'');
-    const allDay=!!form.querySelector('[name="allDay"]').checked;
-    const start=allDay?'00:00':String(form.querySelector('[name="start"]').value||'09:00');
-    const end=allDay?'23:59':String(form.querySelector('[name="end"]').value||'10:00');
-    const repeat=String(f.get('repeat')||'none');
-    const repeatUntil=repeat==='none'?'':String(f.get('repeatUntil')||'');
-    const member=String(f.get('member')||data.members[0]?.id||'papa');
-    const memo=String(f.get('memo')||'');
-    if(!title||!date){toast('予定タイトルと日付を入力してください');return false}
-    if(!allDay&&end<=start){toast('終了時刻は開始時刻より後にしてください');return false}
-    if(repeatUntil&&repeatUntil<date){toast('繰り返し終了日は予定の日付以降にしてください');return false}
+function saveEvent(form, id, occurrenceDate) {
+  try {
+    const f = new FormData(form);
+    const title = String(f.get('title') || '').trim();
+    const date = String(f.get('date') || '');
+    const allDay = !!form.querySelector('[name="allDay"]').checked;
+    const start = allDay ? '00:00' : String(form.querySelector('[name="start"]').value || '09:00');
+    const end = allDay ? '23:59' : String(form.querySelector('[name="end"]').value || '10:00');
+    const repeat = String(f.get('repeat') || 'none');
+    const repeatUntil = repeat === 'none' ? '' : String(f.get('repeatUntil') || '');
+    const member = String(f.get('member') || data.members[0]?.id || 'papa');
+    const memo = String(f.get('memo') || '');
+    if (!title || !date) { toast('予定タイトルと日付を入力してください'); return false; }
+    if (!allDay && end <= start) { toast('終了時刻は開始時刻より後にしてください'); return false; }
+    if (repeatUntil && repeatUntil < date) { toast('繰り返し終了日は予定の日付以降にしてください'); return false; }
 
-    const existing=id?data.events.find(x=>x.id===id):null;
-    const wasRecurring=!!(existing&&existing.repeat&&existing.repeat!=='none');
-    const scopeInput=form.querySelector('input[name="editScope"]:checked');
-    const scope=scopeInput?scopeInput.value:'all';
+    const existing = id ? data.events.find(x => x.id === id) : null;
+    const wasRecurring = !!(existing && existing.repeat && existing.repeat !== 'none');
+    const scopeInput = form.querySelector('input[name="editScope"]:checked');
+    const scope = scopeInput ? scopeInput.value : 'all';
 
-    if(wasRecurring&&repeat==='none'){
-      data.events=data.events.filter(x=>x.id!==id&&x.parentId!==id);
+    if (wasRecurring && repeat === 'none') {
+      data.events = data.events.filter(x => x.id !== id && x.parentId !== id);
       data.events.push({
-        id:id||Date.now(),
+        id: id || Date.now(),
         title,
         date,
         start,
@@ -650,124 +718,17 @@ function saveEvent(form,id,occurrenceDate){
         member,
         memo,
         allDay,
-        repeat:'none',
-        repeatUntil:'',
-        exDates:[]
+        repeat: 'none',
+        repeatUntil: '',
+        exDates: []
       });
-      selectedDate=date;
-      save();closeSheet();render();
+      selectedDate = date;
+      save(); closeSheet(); render();
       toast('繰り返し設定を解除し、自動追加された予定を削除しました');
       return true;
     }
 
-    if(wasRecurring&&scope==='single'){
-      existing.exDates=existing.exDates||[];
-      if(!existing.exDates.includes(occurrenceDate))existing.exDates.push(occurrenceDate);
-      data.events.push({id:Date.now(),parentId:id,title,date,start,end,member,memo,allDay,repeat:'none',repeatUntil:'',exDates:[]});
-    }else{
-      const baseDate=(wasRecurring&&date===occurrenceDate)?existing.date:date;
-      const obj={
-        id:id||Date.now(),
-        title,
-        date:baseDate,
-        start,
-        end,
-        member,
-        memo,
-        allDay,
-        repeat,
-        repeatUntil,
-        exDates:existing?.exDates||[]
-      };
-      if(existing?.parentId)obj.parentId=existing.parentId;
-      if(id){
-        const i=data.events.findIndex(x=>x.id===id);
-        data.events[i]=obj;
-      }else{
-        data.events.push(obj);
-      }
-    }
-    selectedDate=date;
-    save();closeSheet();render();toast('予定を保存しました');return true;
-  }catch(err){console.error(err);toast('予定の保存に失敗しました');return false}
-}
-function deleteEvent(id,occurrenceDate,form){
-  const existing=data.events.find(x=>x.id===id);
-  if(!existing)return;
-  const scopeInput=form?.querySelector('input[name="editScope"]:checked');
-  const scope=scopeInput?scopeInput.value:'all';
-  if(existing.repeat&&existing.repeat!=='none'&&scope==='single'){
-    existing.exDates=existing.exDates||[];
-    if(!existing.exDates.includes(occurrenceDate))existing.exDates.push(occurrenceDate);
-    toast(`\({occurrenceDate} の予定だけ削除しました`); }else{ data.events=data.events.filter(x=>x.id!==id&&x.parentId!==id); toast('予定を削除しました'); } save();closeSheet();render(); }  function handleConnectSync(){ const inp=document.getElementById('family-room-input'); const roomId=inp?inp.value.trim():''; if(!roomId){ toast('家族ID（合言葉）を入力してください'); if(inp)inp.focus(); return; } if(window.connectFamilySync){ window.connectFamilySync(roomId,false); render(); toast(`家族ID「\){roomId}」で同期を開始しました`);
-  }
-}
-function handleDisconnectSync(){
-  if(!confirm('クラウド同期を解除しますか？（端末内のデータはそのまま残ります）'))return;
-  if(window.connectFamilySync){
-    window.connectFamilySync('',false);
-    render();
-    toast('クラウド同期を解除しました');
-  }
-}
-
-function settingsHTML(){
-  const canDelete=data.members.length>1;
-  const standalone=isStandalone();
-  const sync=window.getSyncState?window.getSyncState():{hasFirebaseConfig:false,familyRoomId:''};
-  return `<h1 class="page-title">設定</h1>
-  <section class="card">
-    <div class="card-head"><h2>このスマホの利用者設定</h2><span class="subtle">\${myMemberId?memberName(myMemberId):'未選択'}</span></div>
-    <div class="install-guide" style="margin-bottom:12px">
-      <p>この端末を使う人を選ぶと、予定や買い物の追加時に<strong>自分の名前が自動で選択</strong>されます（端末ごとに個別設定されます）。</p>
-    </div>
-    <div class="device-user-grid">
-      \${data.members.map(m=>`<button type="button" class="device-user-btn ${myMemberId===m.id?'active':''}" onclick="setMyMember('${m.id}')"><i class="dot" style="background:${m.color}"></i>${esc(m.name)}</button>`).join('')}
-      \${myMemberId?`<button type="button" class="secondary" onclick="setMyMember('')">解除</button>`:''}
-    </div>
-  </section>
-  <section class="card">
-    <div class="card-head"><h2>家族間のリアルタイム同期（Firebase）</h2><span class="subtle">\${sync.familyRoomId?'接続中':'未接続'}</span></div>
-    \${!sync.hasFirebaseConfig
-      ?`<div class="install-guide">
-          <p><strong>Firebase読み込み中または未設定：</strong>少し待ってから画面を開き直すか、通信環境を確認してください。</p>
-        </div>`
-      :`<div class="install-guide" style="margin-bottom:10px">
-          <p>家族全員のスマホで<strong>同じ「家族ID（合言葉）」</strong>を入力すると、予定や買い物リストがリアルタイムに同期されます。</p>
-        </div>
-        <div class="add-member-box" style="margin-top:0;padding-top:0;border-top:0">
-          <input type="text" id="family-room-input" value="${esc(sync.familyRoomId)}" placeholder="家族ID（例：tanaka-family-2026）">
-          <button type="button" class="primary" onclick="handleConnectSync()">${sync.familyRoomId?'IDを変更':'同期を開始'}</button>
-          ${sync.familyRoomId?`<button type="button" class="secondary" onclick="handleDisconnectSync()">解除</button>`:''}
-        </div>`
-    }
-  </section>
-  <section class="card">
-    <div class="card-head"><h2>スマホにアプリとしてインストール</h2><span class="subtle">\${standalone?'アプリ起動中':'PWA対応'}</span></div>
-    \${standalone
-      ?'<div class="install-guide"><p>現在、ホーム画面のアプリとして全画面起動しています。</p></div>'
-      :`${deferredPrompt?'<div style="margin-bottom:10px"><button type="button" class="primary" style="width:100%" onclick="triggerInstall()">＋ アプリをインストール</button></div>':''}
-        <div class="install-guide">
-          <p><strong>Android（Chrome）：</strong>右上のメニュー（⋮）→「ホーム画面に追加」→「インストール」をタップ</p>
-          <p><strong>iPhone（Safari）：</strong>画面下の共有ボタン（□↑）→「ホーム画面に追加」をタップ</p>
-        </div>`
-    }
-  </section>
-  <section class="card">
-    <div class="card-head"><h2>家族メンバー設定（\${data.members.length}人）</h2><span class="subtle">名前・カラーの編集</span></div>
-    <form id="members-form" onsubmit="return false;">
-      \${data.members.map(m=>`
-        <div class="settings-row">
-          <div class="member-edit-left">
-            <i class="dot" style="background:${m.color}"></i>
-            <input type="text" data-member-id="${m.id}" value="${esc(m.name)}" placeholder="表示名" required>
-          </div>
-          <div class="color-picker">
-            ${PALETTE.map(c=>`<button type="button" class="color-swatch m.color===c?'active':''" style="background:{c}" onclick="changeMemberColor('m.id','{c}')" aria-label="カラー選択"></button>`).join('')}
-          </div>
-          ${canDelete?`<button type="button" class="danger-btn" onclick="removeMember('\${m.id}')">削除</button>`:''}
-        </div>
-      `).join('')}
-      <div class="sheet-actions"><button type="button" class="primary" onclick="saveMembers()">変更を保存</button></div>
-    </form>
-    <div
+    if (wasRecurring && scope === 'single') {
+      existing.exDates = existing.exDates || [];
+      if (!existing.exDates.includes(occurrenceDate)) existing.exDates.push(occurrenceDate);
+      data.events.push({ id: Date.now(), parentId: id, title, date, start, end, member, memo, allDay, repeat: 'none', repeatUntil: '', ex
