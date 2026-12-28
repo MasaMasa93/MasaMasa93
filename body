@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#F5F1E8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Family Hub">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Family Hub</title>
+<link id="apple-icon" rel="apple-touch-icon">
+<link id="favicon" rel="icon" type="image/svg+xml">
+<link id="pwa-manifest" rel="manifest">
+<script>
+(function setupPWA(){
+ const svgIcon=`<svg xmlns="http://w3.org" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#F5F1E8"/>
+  <rect x="36" y="36" width="440" height="440" rx="88" fill="#FFFCF7" stroke="#CFC5B8" stroke-width="10"/>
+  <path d="M256 118L118 232h42v142h192V232h42L256 118z" fill="#A9B7A0"/>
+  <circle cx="212" cy="276" r="24" fill="#CDAA9C"/>
+  <circle cx="300" cy="276" r="24" fill="#D8BD83"/>
+  <path d="M204 334c18-18 86-18 104 0" fill="none" stroke="#665C50" stroke-width="16" stroke-linecap="round"/>
+ </svg>`;
+ const iconDataUrl='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svgIcon);
+ document.getElementById('favicon').href=iconDataUrl;
+ document.getElementById('apple-icon').href=iconDataUrl;
+
+ // PNGアイコンをCanvasから生成（Android/iOSホーム画面用）
+ const img=new Image();
+ img.onload=function(){
+  try{
+   const c=document.createElement('canvas');
+   c.width=512;c.height=512;
+   const ctx=c.getContext('2d');
+   ctx.drawImage(img,0,0,512,512);
+   const pngUrl=c.toDataURL('image/png');
+   document.getElementById('apple-icon').href=pngUrl;
+
+   const manifest={
+    name:'Family Hub - 家族の毎日を、ひとつに。',
+    short_name:'Family Hub',
+    description:'家族でスケジュールと買い物リストを共有するアプリ',
+    start_url:location.href.split('#')[0],
+    display:'standalone',
+    orientation:'portrait',
+    background_color:'#F5F1E8',
+    theme_color:'#F5F1E8',
+    icons:[
+     {src:pngUrl,sizes:'512x512',type:'image/png',purpose:'any maskable'},
+     {src:iconDataUrl,sizes:'any',type:'image/svg+xml'}
+    ]
+   };
+   const mBlob=new Blob([JSON.stringify(manifest)],{type:'application/manifest+json'});
+   document.getElementById('pwa-manifest').href=URL.createObjectURL(mBlob);
+  }catch(e){}
+ };
+ img.src=iconDataUrl;
+
+ // オフラインキャッシュ用Service Worker（HTTPS環境で有効）
+ if('serviceWorker' in navigator&&location.protocol==='https:'){
+  const swCode=`
+   const CACHE='family-hub-v1';
+   self.addEventListener('install',e=>{
+    e.waitUntil(caches.open(CACHE).then(c=>c.addAll([self.registration.scope])));
+    self.skipWaiting();
+   });
+   self.addEventListener('activate',e=>{
+    e.waitUntil(self.clients.claim());
+   });
+   self.addEventListener('fetch',e=>{
+    if(e.request.method!=='GET')return;
+    e.respondWith(
+     fetch(e.request).then(res=>{
+      const copy=res.clone();
+      caches.open(CACHE).then(c=>c.put(e.request,copy));
+      return res;
+     }).catch(()=>caches.match(e.request))
+    );
+   });
+  `;
+  const swBlob=new Blob([swCode],{type:'application/javascript'});
+  navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(()=>{});
+ }
+})();
+</script>
+<style>
+:root{
+ --bg:#F5F1E8;--card:#DED6C9;--text:#665C50;--muted:#8A8074;
+ --papa:#A9B7A0;--mama:#CDAA9C;--child:#D8BD83;--white:#FFFCF7;
+ --line:#CFC5B8;--accent:#8C806F;--danger:#A66D62;--shadow:0 8px 24px #665c5012;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;overscroll-behavior-y:none}
+button,input,select,textarea{font:inherit;color:inherit} button{cursor:pointer}
+.app{max-width:1080px;margin:auto;min-height:100vh;padding-top:env(safe-area-inset-top);padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+header{padding:18px 22px 12px;display:flex;align-items:center;justify-content:space-between}
+.brand{font-weight:800;font-size:21px;letter-spacing:.2px}.brand small{display:block;font-size:11px;font-weight:500;color:var(--muted);letter-spacing:1.5px}
+.header-actions{display:flex;gap:8px}.iconbtn{border:0;background:var(--white);border-radius:14px;padding:10px 13px;box-shadow:var(--shadow)}
+main{padding:8px 18px 24px}.page-title{font-size:24px;margin:6px 0 16px;font-weight:750}
+.card{background:var(--white);border:1px solid #e6ded2;border-radius:20px;padding:16px;margin-bottom:14px;box-shadow:var(--shadow)}
+.card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.card-head h2{font-size:16px;margin:0}.subtle{color:var(--muted);font-size:12px}
+.pill{border:0;border-radius:999px;padding:8px 12px;background:var(--bg);font-size:12px}
+.primary{background:var(--text);color:white;border:0;border-radius:13px;padding:11px 16px;font-weight:650}
+.secondary{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:9px 12px}
+.danger-btn{background:transparent;border:1px solid #d8b8b2;color:var(--danger);border-radius:10px;padding:7px 10px;font-size:12px}
+.grid-home{display:grid;grid-template-columns:1.2fr .8fr;gap:14px}
+.member-filter{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}
+.filter-chip{display:inline-flex;align-items:center;gap:5px;border:1.5px solid var(--line);background:var(--white);color:var(--muted);border-radius:999px;padding:5px 11px;font-size:12px;transition:all .15s}
+.filter-chip.active{border-color:var(--text);background:#EFE7D8;color:var(--text);font-weight:700}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.calendar-toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.calendar-toolbar strong{font-size:17px}.arrows{display:flex;gap:5px}.arrows button{border:0;background:var(--bg);border-radius:9px;padding:7px 11px}
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.dayname{text-align:center;font-size:11px;color:var(--muted);padding:5px 0}
+.day{min-height:74px;border-radius:10px;background:#F8F5EF;padding:6px 5px;font-size:12px;cursor:pointer;border:1.5px solid transparent;transition:border-color .15s,background .15s}
+.day.other{opacity:.35}.day.today{background:#F0EADF}.day.selected{border-color:var(--accent);background:#EFE7D8}.daynum{font-weight:650}
+.event-dot{display:block;margin-top:4px;border-radius:5px;padding:2px 4px;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.event-list,.shopping-list{display:flex;flex-direction:column;gap:8px}
+.event-row,.shop-row{display:flex;align-items:center;gap:10px;padding:10px;border-radius:13px;background:#F8F5EF}
+.event-row{cursor:pointer}
+.event-time{width:54px;font-size:12px;color:var(--muted);flex-shrink:0}
+.event-name{font-size:13px;flex:1}.repeat-badge{font-size:11px;color:var(--muted);margin-left:4px}.member-tag{font-size:10px;padding:4px 7px;border-radius:99px}
+.shop-row input[type=checkbox]{width:19px;height:19px;accent-color:#8C806F}
+.shop-name{flex:1;font-size:14px;cursor:pointer}.shop-name.done{text-decoration:line-through;color:#9B9287}
+.qty{font-size:12px;color:var(--muted)}.category-head{display:flex;align-items:center;justify-content:space-between;padding:9px 4px;cursor:pointer;font-weight:700;font-size:13px}
+.tabs{display:flex;background:#EAE3D8;border-radius:14px;padding:4px;margin-bottom:14px}
+.tabs button{flex:1;border:0;background:transparent;padding:10px;border-radius:11px;font-size:13px}
+.tabs button.active{background:var(--white);box-shadow:var(--shadow);font-weight:700}
+.bottomnav{position:fixed;bottom:0;left:0;right:0;background:#FFFCF7ed;backdrop-filter:blur(12px);border-top:1px solid #e3dbcf;display:flex;justify-content:center;z-index:5}
+.bottomnav-inner{width:min(1080px,100%);display:flex;justify-content:space-around;padding:9px 12px max(9px,env(safe-area-inset-bottom))}
+.navitem{border:0;background:transparent;color:var(--muted);font-size:11px;min-width:84px;padding:4px}.navitem b{display:block;font-size:20px;margin-bottom:2px}.navitem.active{color:var(--text);font-weight:800}
+.list-actions{display:flex;gap:8px;flex-wrap:wrap}
+.empty{padding:30px 10px;text-align:center;color:var(--muted);font-size:13px}
+.history-day{font-weight:750;font-size:13px;margin:14px 3px 7px}
+.settings-row{display:flex;justify-content:space-between;align-items:center;padding:12px 3px;border-bottom:1px solid #eee7dd;font-size:14px;gap:10px}
+.settings-row:last-child{border:0}
+.member-edit-left{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+.member-edit-left input[type=text]{border:1px solid var(--line);background:#FFFEFC;border-radius:10px;padding:8px 11px;width:100%;max-width:200px}
+.color-picker{display:flex;gap:5px;flex-wrap:wrap}
+.color-swatch{width:22px;height:22px;border-radius:50%;border:2px solid transparent;padding:0}
+.color-swatch.active{border-color:var(--text);transform:scale(1.1)}
+.add-member-box{display:flex;gap:8px;margin-top:14px;padding-top:14px;border-top:1px dashed var(--line);flex-wrap:wrap}
+.add-member-box input{flex:1;min-width:140px;border:1px solid var(--line);background:#FFFEFC;border-radius:10px;padding:9px 11px}
+.install-guide{background:#F8F5EF;border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.6}
+.install-guide p{margin:4px 0}
+.sheet-backdrop{position:fixed;inset:0;background:#332d2670;z-index:10;display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:min(620px,100%);max-height:90vh;overflow:auto;background:var(--white);border-radius:24px 24px 0 0;padding:20px 20px calc(28px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px #0002}
+.sheet h2{margin:0 0 16px;font-size:19px}.field{display:flex;flex-direction:column;gap:6px;margin:12px 0;font-size:12px;color:var(--muted)}
+.field input,.field select,.field textarea{border:1px solid var(--line);background:#FFFEFC;border-radius:11px;padding:11px;color:var(--text);font-size:16px}
+.field input:disabled{opacity:.45;background:#F2EDE4;cursor:not-allowed}
+.check-row{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:14px;color:var(--text);cursor:pointer}
+.check-row input[type=checkbox]{width:18px;height:18px;accent-color:#8C806F}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.scope-box{background:#F8F5EF;border-radius:12px;padding:10px 12px;margin:12px 0;font-size:13px}
+.scope-box label{display:flex;align-items:center;gap:7px;margin:6px 0;cursor:pointer}
+.cancel-notice{background:#F8EFEA;color:var(--danger);border-radius:12px;padding:10px 12px;margin:12px 0;font-size:12px}
+.sheet-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+.toast{position:fixed;bottom:calc(92px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#665C50;color:white;padding:10px 16px;border-radius:99px;font-size:12px;z-index:20;box-shadow:var(--shadow);max-width:90vw;text-align:center}
+.hidden{display:none!important}
+@media(max-width:720px){
+ header{padding:17px 16px 8px}main{padding:8px 12px 18px}.grid-home{grid-template-columns:1fr}
+ .day{min-height:56px;padding:5px 3px}.event-dot{font-size:9px;padding:2px}.page-title{font-size:22px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+ <div class="brand">Family Hub <small>家族の毎日を、ひとつに。</small></div>
+ <div class="header-actions"><button class="iconbtn" onclick="showPage('settings')" aria-label="設定">⚙</button></div>
+</header>
+<main id="main"></main>
+</div>
+<nav class="bottomnav"><div class="bottomnav-inner">
+ <button class="navitem active" data-page="home" onclick="showPage('home')"><b>⌂</b>ホーム</button>
+ <button class="navitem" data-page="calendar" onclick="showPage('calendar')"><b>▦</b>カレンダー</button>
+ <button class="navitem" data-page="shopping" onclick="showPage('shopping')"><b>🛒</b>買い物リスト</button>
+</div></nav>
+<div id="overlay"></div><div id="toast" class="toast hidden"></div>
+<script>
+let deferredPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{
+ e.preventDefault();
+ deferredPrompt=e;
+ if(page==='settings')render();
+});
+window.addEventListener('appinstalled',()=>{
+ deferredPrompt=null;
+ toast('ホーム画面にインストールされました！');
+ if(page==='settings')render();
+});
+function triggerInstall(){
+ if(!deferredPrompt)return;
+ deferredPrompt.prompt();
+ deferredPrompt.userChoice.then(()=>{deferredPrompt=null;render()});
+}
+function isStandalone(){
+ return window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+}
+
+const today=new Date();
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const parseISO=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const DAY_MS=24*60*60*1000;
+const PALETTE=['#A9B7A0','#CDAA9C','#D8BD83','#9EB7C7','#B8A6C9','#D6A2AD','#9FC2B8','#C7B299'];
+
+const DEFAULT_MEMBERS=[
+ {id:'papa',name:'パパ',color:'#A9B7A0'},
+ {id:'mama',name:'ママ',color:'#CDAA9C'},
+ {id:'child',name:'子供',color:'#D8BD83'}
+];
+
+const seed={
+ members:DEFAULT_MEMBERS.map(m=>({...m})),
+ events:[
+  {id:1,title:'保育園',date:iso(today),start:'09:00',end:'17:00',member:'child',allDay:false,repeat:'weekly',repeatUntil:'',exDates:[]},
+  {id:2,title:'買い出し',date:iso(today),start:'18:00',end:'19:00',member:'mama',allDay:false,repeat:'none',repeatUntil:'',exDates:[]},
+  {id:3,title:'定例ミーティング',date:iso(new Date(today.getFullYear(),today.getMonth(),today.getDate()+1)),start:'10:00',end:'11:00',member:'papa',allDay:false,repeat:'none',repeatUntil:'',exDates:[]}
+ ],
+ items:[
+  {id:1,name:'牛乳',qty:1,category:'食品・食材',assignee:'mama',memo:'低脂肪ではないもの',done:false,doneAt:null,created:Date.now()-5000},
+  {id:2,name:'食パン',qty:1,category:'食品・食材',assignee:'papa',memo:'',done:false,doneAt:null,created:Date.now()-4000},
+  {id:3,name:'おむつ',qty:1,category:'ベビー・子ども用品',assignee:'未指定',memo:'',done:false,doneAt:null,created:Date.now()-3000},
+  {id:4,name:'食器用洗剤',qty:2,category:'日用品',assignee:'未指定',memo:'',done:true,doneAt:Date.now()-2000,created:Date.now()-2000}
+ ],
+ history:[{id:1,name:'食器用洗剤',category:'日用品',date:iso(today),time:'08:30'}],
+ favorites:[{name:'牛乳',qty:1,category:'食品・食材'},{name:'卵',qty:1,category:'食品・食材'},{name:'食パン',qty:1,category:'食品・食材'},{name:'おむつ',qty:1,category:'ベビー・子ども用品'}]
+};
+
+let data;
+try{data=JSON.parse(localStorage.getItem('fh-data'))||seed}catch(e){data=seed}
+
+function normalizeData(){
+ if(!Array.isArray(data.members)){
+  const oldObj=data.members||{papa:'パパ',mama:'ママ',child:'子供'};
+  data.members=DEFAULT_MEMBERS.map(def=>({
+   id:def.id,
+   name:oldObj[def.id]||def.name,
+   color:def.color
+  }));
+ }
+ if(!data.members.length){
+  data.members=DEFAULT_MEMBERS.map(m=>({...m}));
+ }
+ const validIds=new Set(data.members.map(m=>m.id));
+ const fallbackId=data.members[0].id;
+ const legacyMap={'パパ':'papa','ママ':'mama','子供':'child','みなと':'child'};
+ (data.events||[]).forEach(e=>{
+  if(legacyMap[e.member])e.member=legacyMap[e.member];
+  if(!validIds.has(e.member))e.member=fallbackId;
+  e.allDay=!!e.allDay;
+  if(!e.repeat)e.repeat='none';
+  if(!Array.isArray(e.exDates))e.exDates=[];
+ });
+ (data.items||[]).forEach(x=>{
+  if(legacyMap[x.assignee])x.assignee=legacyMap[x.assignee];
+  if(x.assignee!=='未指定'&&!validIds.has(x.assignee))x.assignee='未指定';
+  if(x.done&&!x.doneAt)x.doneAt=x.created||Date.now();
+ });
+}
+normalizeData();
+
+function purgeExpiredItems(){
+ if(!Array.isArray(data.items))return false;
+ const now=Date.now();
+ const before=data.items.length;
+ data.items=data.items.filter(x=>!(x.done&&x.doneAt&&(now-x.doneAt)>=DAY_MS));
+ if(data.items.length!==before){
+  save();
+  return true;
+ }
+ return false;
+}
+purgeExpiredItems();
+
+let page='home',shoppingTab='list',month=new Date(today.getFullYear(),today.getMonth(),1),selectedDate=iso(today),memberFilter='all',expanded={'食品・食材':true,'日用品':true,'ベビー・子ども用品':true};
+const cats=['食品・食材','飲料','日用品','ベビー・子ども用品','医薬品・衛生用品','その他'];
+
+function findMember(id){return data.members.find(m=>m.id===id)}
+function memberName(id){const m=findMember(id);return m?m.name:(id||'未指定')}
+function memberColor(id){const m=findMember(id);return m?m.color:'#DED6C9'}
+function save(){localStorage.setItem('fh-data',JSON.stringify(data))}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function toast(t){let e=document.getElementById('toast');e.textContent=t;e.classList.remove('hidden');setTimeout(()=>e.classList.add('hidden'),2400)}
+function showPage(p){
+ purgeExpiredItems();
+ page=p;
+ document.querySelectorAll('.navitem').forEach(b=>b.classList.toggle('active',b.dataset.page===p));
+ render();
+}
+function render(){
+ purgeExpiredItems();
+ if(memberFilter!=='all'&&!findMember(memberFilter))memberFilter='all';
+ let m=document.getElementById('main');
+ if(page==='home')m.innerHTML=homeHTML();
+ if(page==='calendar')m.innerHTML=calendarHTML();
+ if(page==='shopping')m.innerHTML=shoppingHTML();
+ if(page==='settings')m.innerHTML=settingsHTML();
+}
+function setMemberFilter(id){
+ memberFilter=(memberFilter===id)?'all':id;
+ render();
+}
+function filterBarHTML(){
+ return `<div class="member-filter">
+  <button type="button" class="filter-chip ${memberFilter==='all'?'active':''}" onclick="setMemberFilter('all')">全員</button>
+  ${data.members.map(m=>`<button type="button" class="filter-chip ${memberFilter===m.id?'active':''}" onclick="setMemberFilter('${m.id}')"><i class="dot" style="background:${m.color}"></i>${esc(m.name)}</button>`).join('')}
+ </div>`;
+}
+function compareEventTime(a,b){
+ if(!!a.allDay!==!!b.allDay)return a.allDay?-1:1;
+ if(a.allDay)return 0;
+ return String(a.start||'').localeCompare(String(b.start||''));
+}
+function occursOnDate(e,targetStr){
+ if(e.exDates&&e.exDates.includes(targetStr))return false;
+ if(targetStr<e.date)return false;
+ if(e.repeatUntil&&targetStr>e.repeatUntil)return false;
+ const rep=e.repeat||'none';
+ if(rep==='none')return e.date===targetStr;
+ const base=parseISO(e.date);
+ const target=parseISO(targetStr);
+ if(rep==='daily')return true;
+ if(rep==='weekly'){
+  const diffDays=Math.round((target-base)/DAY_MS);
+  return diffDays>=0&&diffDays%7===0;
+ }
+ if(rep==='monthly'){
+  return target.getDate()===base.getDate();
+ }
+ return false;
+}
+function eventsForDate(dateStr){
+ return data.events
+  .filter(e=>(memberFilter==='all'||e.member===memberFilter)&&occursOnDate(e,dateStr))
+  .map(e=>({...e,occurrenceDate:dateStr}))
+  .sort(compareEventTime);
+}
+function formatDateJP(dateStr){
+ const [y,m,d]=dateStr.split('-').map(Number);
+ const w=['日','月','火','水','木','金','土'][new Date(y,m-1,d).getDay()];
+ return `${y}年${m}月${d}日(${w})`;
+}
+function homeHTML(){
+ const todays=eventsForDate(iso(today));
+ const preview=data.items.filter(x=>!x.done).sort((a,b)=>b.created-a.created).slice(0,5);
+ return `<h1 class="page-title">おかえりなさい</h1>${filterBarHTML()}
+ <div class="grid-home"><section class="card"><div class="card-head"><h2>今月のカレンダー</h2><button class="pill" onclick="showPage('calendar')">カレンダーを開く →</button></div>${miniCalendar()}</section>
+ <section class="card"><div class="card-head"><h2>今日の予定${memberFilter!=='all'?`（${esc(memberName(memberFilter))}）`:''}</h2><span class="subtle">${todays.length}件</span></div>${todays.length?`<div class="event-list">${todays.slice(0,5).map(eventRow).join('')}</div>`:'<div class="empty">該当する予定はありません</div>'}<button class="secondary" style="width:100%;margin-top:10px" onclick="showPage('calendar')">すべて見る</button></section></div>
+ ${preview.length?`<section class="card"><div class="card-head"><h2>買い物リスト</h2><button class="pill" onclick="showPage('shopping')">すべて見る →</button></div><div class="shopping-list">${preview.map(itemRow).join('')}</div></section>`:''}`;
+}
+function miniCalendar(){
+ let y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),days=[];
+ for(let i=0;i<35;i++){let d=new Date(start);d.setDate(start.getDate()+i);days.push(d)}
+ return `<div class="calendar-toolbar"><strong>${y}年 ${m+1}月</strong><div class="arrows"><button onclick="changeMonth(-1)">‹</button><button onclick="changeMonth(1)">›</button></div></div><div class="calendar">${['日','月','火','水','木','金','土'].map(x=>`<div class="dayname">${x}</div>`).join('')}${days.map(d=>{let ds=iso(d),ev=eventsForDate(ds);return `<div class="day ${d.getMonth()!==m?'other':''} ${ds===iso(today)?'today':''}" onclick="selectedDate='${ds}';showPage('calendar')"><div class="daynum">${d.getDate()}</div>${ev.slice(0,2).map(e=>`<span class="event-dot" style="background:${memberColor(e.member)}">${esc(e.title)}</span>`).join('')}</div>`}).join('')}</div>`;
+}
+function eventRow(e){
+ const occ=e.occurrenceDate||e.date;
+ const repMark=(e.repeat&&e.repeat!=='none')?'<span class="repeat-badge" title="定期予定">↻</span>':'';
+ return `<div class="event-row" onclick="openEvent(${e.id},'${occ}')"><span class="event-time">${e.allDay?'終日':esc(e.start)}</span><span class="event-name">${esc(e.title)}${repMark}</span><span class="member-tag" style="background:${memberColor(e.member)}">${esc(memberName(e.member))}</span></div>`;
+}
+function itemRow(x){
+ const assigneeLabel=x.assignee&&x.assignee!=='未指定'?memberName(x.assignee):'未指定';
+ return `<div class="shop-row"><input type="checkbox" ${x.done?'checked':''} onchange="toggleItem(${x.id})"><span class="shop-name ${x.done?'done':''}" onclick="openItem(${x.id})">${esc(x.name)}</span><span class="qty">×${x.qty}</span><span class="subtle">${esc(assigneeLabel)}</span></div>`;
+}
+function calendarHTML(){
+ let y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),days=[];
+ for(let i=0;i<35;i++){let d=new Date(start);d.setDate(start.getDate()+i);days.push(d)}
+ const dayEvents=eventsForDate(selectedDate);
+ return `<h1 class="page-title">カレンダー</h1>
+ <section class="card">
+  <div class="calendar-toolbar"><strong>${y}年 ${m+1}月</strong><div class="arrows"><button onclick="changeMonth(-1)">‹</button><button onclick="goToday()">今日</button><button onclick="changeMonth(1)">›</button></div></div>
+  ${filterBarHTML()}
+  <div class="calendar">${['日','月','火','水','木','金','土'].map(x=>`<div class="dayname">${x}</div>`).join('')}${days.map(d=>{let ds=iso(d),ev=eventsForDate(ds);return `<div class="day ${d.getMonth()!==m?'other':''} ${ds===iso(today)?'today':''} ${ds===selectedDate?'selected':''}" onclick="selectDate('${ds}')"><div class="daynum">${d.getDate()}</div>${ev.slice(0,3).map(e=>`<span class="event-dot" style="background:${memberColor(e.member)}">${esc(e.title)}</span>`).join('')}${ev.length>3?`<span class="subtle">+${ev.length-3}件</span>`:''}</div>`}).join('')}</div>
+ </section>
+ <div class="card">
+  <div class="card-head"><h2>${formatDateJP(selectedDate)} の予定${memberFilter!=='all'?`（${esc(memberName(memberFilter))}）`:''}</h2><button class="primary" onclick="openEvent(null,'${selectedDate}')">＋ 予定を追加</button></div>
+  ${dayEvents.length?`<div class="event-list">${dayEvents.map(eventRow).join('')}</div>`:'<div class="empty">該当する予定はありません</div>'}
+ </div>`;
+}
+function selectDate(ds){selectedDate=ds;render()}
+function goToday(){month=new Date(today.getFullYear(),today.getMonth(),1);selectedDate=iso(today);render()}
+function changeMonth(n){month.setMonth(month.getMonth()+n);render()}
+
+function shoppingHTML(){
+ let count=data.items.filter(x=>!x.done).length;
+ return `<h1 class="page-title">買い物リスト <span class="subtle">${count}件</span></h1><div class="tabs"><button class="${shoppingTab==='list'?'active':''}" onclick="shoppingTab='list';render()">買い物リスト</button><button class="${shoppingTab==='history'?'active':''}" onclick="shoppingTab='history';render()">購入履歴</button></div>
+ ${shoppingTab==='list'?`<div class="list-actions" style="margin-bottom:12px"><button class="primary" onclick="openItem()">＋ 商品を追加</button><button class="secondary" onclick="favoritesSheet()">定番商品から追加</button></div>${cats.map(cat=>{let arr=data.items.filter(x=>(x.category||'その他')===cat).sort((a,b)=>(a.done-b.done)||b.created-a.created);if(!arr.length)return '';return `<section class="card"><div class="category-head" onclick="expanded['${cat}']=!expanded['${cat}'];render()"><span>${expanded[cat]?'▾':'▸'} ${cat} <span class="subtle">${arr.length}件</span></span><span class="subtle">${arr.filter(x=>!x.done).length}件 未購入</span></div>${expanded[cat]?`<div class="shopping-list">${arr.map(itemRow).join('')}</div>`:''}</section>`}).join('')||'<div class="empty">買い物リストは空です</div>'}`
+ :historyHTML()}`;
+}
+function historyHTML(){
+ if(!data.history.length)return '<div class="card empty" style="min-height:180px">購入履歴はまだありません</div>';
+ let groups={};
+ data.history.slice().sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time)).forEach(h=>(groups[h.date]??=[]).push(h));
+ return Object.keys(groups).sort().reverse().map(d=>`<div class="history-day">${d.replaceAll('-','/')}</div><section class="card">${groups[d].map(h=>`<div class="shop-row"><span class="shop-name">${esc(h.name)}</span><span class="subtle">${esc(h.time)}</span><button class="secondary" onclick="readd(${h.id})">再追加</button></div>`).join('')}</section>`).join('');
+}
+function toggleItem(id){
+ let x=data.items.find(x=>x.id===id);
+ if(!x)return;
+ x.done=!x.done;
+ if(x.done){
+  x.doneAt=Date.now();
+  let d=new Date();
+  data.history.push({id:Date.now(),name:x.name,category:x.category,date:iso(d),time:d.toTimeString().slice(0,5)});
+  toast('購入済みにしました（24時間後にリストから自動削除されます）');
+ }else{
+  x.doneAt=null;
+  let i=data.history.findIndex(h=>h.name===x.name&&h.category===x.category);
+  if(i>=0)data.history.splice(i,1);
+  toast('未購入に戻しました');
+ }
+ save();
+ render();
+}
+function openSheet(content){document.getElementById('overlay').innerHTML=`<div class="sheet-backdrop" onclick="if(event.target===this)closeSheet()"><div class="sheet">${content}</div></div>`}
+function closeSheet(){document.getElementById('overlay').innerHTML=''}
+
+function openItem(id){
+ let x=id?data.items.find(x=>x.id===id):null;
+ const assigneeOpts=[{v:'未指定',l:'未指定'},...data.members.map(m=>({v:m.id,l:m.name}))];
+ openSheet(`<h2>${x?'商品を編集':'商品を追加'}</h2><form onsubmit="return false;">
+  <label class="field">商品名<input name="name" required value="${esc(x?.name||'')}" placeholder="例：牛乳"></label>
+  <label class="field">数量<input name="qty" type="number" min="1" value="${x?.qty||1}"></label>
+  <details open><summary>詳細設定</summary>
+   <label class="field">カテゴリー<select name="category">${cats.map(c=>`<option ${x?.category===c?'selected':''}>${c}</option>`).join('')}</select></label>
+   <label class="field">購入担当者<select name="assignee">${assigneeOpts.map(o=>`<option value="${o.v}" ${((x?.assignee||'未指定')===o.v)?'selected':''}>${esc(o.l)}</option>`).join('')}</select></label>
+   <label class="field">メモ<textarea name="memo">${esc(x?.memo||'')}</textarea></label>
+  </details>
+  <label class="check-row"><input type="checkbox" name="favorite"> 定番商品にも登録する</label>
+  <div class="sheet-actions">${x?`<button type="button" class="secondary" onclick="deleteItem(${id})">削除</button>`:''}<button type="button" class="secondary" onclick="closeSheet()">キャンセル</button><button type="button" class="primary" onclick="saveItem(this.closest('form'),${id||'null'})">保存</button></div>
+ </form>`);
+}
+function saveItem(form,id){
+ try{
+  const f=new FormData(form);
+  const name=String(f.get('name')||'').trim();
+  const qty=Math.max(1,Number(f.get('qty')||1));
+  const category=String(f.get('category')||'その他');
+  const assignee=String(f.get('assignee')||'未指定');
+  if(!name){toast('商品名を入力してください');form.querySelector('[name="name"]').focus();return false}
+  const dup=data.items.some(x=>String(x.name).toLowerCase()===name.toLowerCase()&&x.id!==id);
+  if(dup&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return false;
+  const existing=id?data.items.find(x=>x.id===id):null;
+  if(id&&!existing){toast('編集対象の商品が見つかりません');return false}
+  const now=Date.now();
+  const obj={id:id||now,name,qty,category,assignee,memo:String(f.get('memo')||''),done:existing?existing.done:false,doneAt:existing?existing.doneAt:null,created:existing?existing.created:now};
+  if(id){const i=data.items.findIndex(x=>x.id===id);data.items[i]=obj}else data.items.push(obj);
+  if(f.get('favorite')){const i=data.favorites.findIndex(x=>x.name.toLowerCase()===name.toLowerCase());if(i<0)data.favorites.push({name,qty,category})}
+  save();closeSheet();render();toast('商品を保存しました');return true;
+ }catch(err){console.error(err);toast('保存に失敗しました');return false}
+}
+function deleteItem(id){let x=data.items.find(x=>x.id===id);if(!x)return;data.items=data.items.filter(x=>x.id!==id);save();closeSheet();render();toast('削除しました')}
+function favoritesSheet(){openSheet(`<h2>定番商品から追加</h2>${data.favorites.map((f,i)=>`<div class="shop-row"><span class="shop-name">${esc(f.name)}</span><span class="qty">×${f.qty||1}</span><button class="secondary" onclick="addFavorite(${i})">追加</button></div>`).join('')}<div class="sheet-actions"><button class="secondary" onclick="closeSheet()">閉じる</button></div>`)}
+function addFavorite(i){let f=data.favorites[i];if(data.items.some(x=>x.name.toLowerCase()===f.name.toLowerCase())&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return;data.items.push({id:Date.now(),name:f.name,qty:f.qty||1,category:f.category||'その他',assignee:'未指定',memo:'',done:false,doneAt:null,created:Date.now()});save();closeSheet();render();toast('商品を追加しました')}
+function readd(id){let h=data.history.find(x=>x.id===id);if(!h)return;if(data.items.some(x=>x.name.toLowerCase()===h.name.toLowerCase())&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return;let fav=confirm('定番商品にも登録しますか？');data.items.push({id:Date.now(),name:h.name,qty:1,category:h.category||'その他',assignee:'未指定',memo:'',done:false,doneAt:null,created:Date.now()});if(fav&&!data.favorites.some(x=>x.name===h.name))data.favorites.push({name:h.name,qty:1,category:h.category});save();render();toast('商品を再追加しました')}
+
+function toggleAllDayInputs(cb){
+ const form=cb.closest('form');
+ const disabled=cb.checked;
+ form.querySelector('[name="start"]').disabled=disabled;
+ form.querySelector('[name="end"]').disabled=disabled;
+}
+function toggleRepeatUI(sel){
+ const form=sel.closest('form');
+ const isNone=sel.value==='none';
+ const untilWrap=form.querySelector('.repeat-until-wrap');
+ const scopeBox=form.querySelector('.scope-box');
+ const cancelNotice=form.querySelector('.cancel-notice');
+ if(untilWrap)untilWrap.classList.toggle('hidden',isNone);
+ if(scopeBox)scopeBox.classList.toggle('hidden',isNone);
+ if(cancelNotice)cancelNotice.classList.toggle('hidden',!isNone);
+}
+function openEvent(id,occurrenceDate){
+ let e=id?data.events.find(x=>x.id===id):null;
+ const targetDate=occurrenceDate||e?.date||selectedDate||iso(today);
+ const isAllDay=!!e?.allDay;
+ const rep=e?.repeat||'none';
+ const isRecurring=!!(e&&rep!=='none');
+ const defaultMember=e?.member||(memberFilter!=='all'?memberFilter:data.members[0]?.id)||'papa';
+ openSheet(`<h2>${e?'予定を編集':'予定を追加'}</h2><form onsubmit="return false;">
+  <label class="field">予定タイトル<input name="title" required value="${esc(e?.title||'')}" placeholder="例：スイミング教室"></label>
+  <label class="field">日付<input name="date" type="date" required value="${targetDate}"></label>
+  <label class="check-row"><input type="checkbox" name="allDay" ${isAllDay?'checked':''} onchange="toggleAllDayInputs(this)"> 終日の予定にする</label>
+  <div class="two-col">
+   <label class="field">開始時刻<input name="start" type="time" value="${e?.start||'09:00'}" ${isAllDay?'disabled':''}></label>
+   <label class="field">終了時刻<input name="end" type="time" value="${e?.end||'10:00'}" ${isAllDay?'disabled':''}></label>
+  </div>
+  <div class="two-col">
+   <label class="field">繰り返し
+    <select name="repeat" onchange="toggleRepeatUI(this)">
+     <option value="none" ${rep==='none'?'selected':''}>繰り返さない</option>
+     <option value="daily" ${rep==='daily'?'selected':''}>毎日</option>
+     <option value="weekly" ${rep==='weekly'?'selected':''}>毎週</option>
+     <option value="monthly" ${rep==='monthly'?'selected':''}>毎月</option>
+    </select>
+   </label>
+   <label class="field repeat-until-wrap ${rep==='none'?'hidden':''}">繰り返し終了日（任意）
+    <input name="repeatUntil" type="date" value="${esc(e?.repeatUntil||'')}">
+   </label>
+  </div>
+  <label class="field">参加メンバー<select name="member">${data.members.map(m=>`<option value="${m.id}" ${defaultMember===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
+  <label class="field">メモ<textarea name="memo">${esc(e?.memo||'')}</textarea></label>
+  ${isRecurring?`
+   <div class="scope-box">
+    <strong>定期予定の反映範囲：</strong>
+    <label><input type="radio" name="editScope" value="single" checked> この日（${targetDate}）の予定だけ</label>
+    <label><input type="radio" name="editScope" value="all"> すべての繰り返し予定（開始日：${e.date}〜）</label>
+   </div>
+   <div class="cancel-notice hidden">
+    ※ 繰り返し設定が解除されるため、自動追加されていた他の日の予定はすべて自動的に削除されます。
+   </div>
+  `:''}
+  <div class="sheet-actions">
+   ${e?`<button type="button" class="secondary" onclick="deleteEvent(${id},'${targetDate}',this.closest('form'))">削除</button>`:''}
+   <button type="button" class="secondary" onclick="closeSheet()">キャンセル</button>
+   <button type="button" class="primary" onclick="saveEvent(this.closest('form'),${id||'null'},'${targetDate}')">保存</button>
+  </div>
+ </form>`);
+}
+function saveEvent(form,id,occurrenceDate){
+ try{
+  const f=new FormData(form);
+  const title=String(f.get('title')||'').trim();
+  const date=String(f.get('date')||'');
+  const allDay=!!form.querySelector('[name="allDay"]').checked;
+  const start=allDay?'00:00':String(form.querySelector('[name="start"]').value||'09:00');
+  const end=allDay?'23:59':String(form.querySelector('[name="end"]').value||'10:00');
+  const repeat=String(f.get('repeat')||'none');
+  const repeatUntil=repeat==='none'?'':String(f.get('repeatUntil')||'');
+  const member=String(f.get('member')||data.members[0]?.id||'papa');
+  const memo=String(f.get('memo')||'');
+  if(!title||!date){toast('予定タイトルと日付を入力してください');return false}
+  if(!allDay&&end<=start){toast('終了時刻は開始時刻より後にしてください');return false}
+  if(repeatUntil&&repeatUntil<date){toast('繰り返し終了日は予定の日付以降にしてください');return false}
+
+  const existing=id?data.events.find(x=>x.id===id):null;
+  const wasRecurring=!!(existing&&existing.repeat&&existing.repeat!=='none');
+  const scopeInput=form.querySelector('input[name="editScope"]:checked');
+  const scope=scopeInput?scopeInput.value:'all';
+
+  if(wasRecurring&&repeat==='none'){
+   data.events=data.events.filter(x=>x.id!==id&&x.parentId!==id);
+   data.events.push({
+    id:id||Date.now(),
+    title,
+    date,
+    start,
+    end,
+    member,
+    memo,
+    allDay,
+    repeat:'none',
+    repeatUntil:'',
+    exDates:[]
+   });
+   selectedDate=date;
+   save();closeSheet();render();
+   toast('繰り返し設定を解除し、自動追加された予定を削除しました');
+   return true;
+  }
+
+  if(wasRecurring&&scope==='single'){
+   existing.exDates=existing.exDates||[];
+   if(!existing.exDates.includes(occurrenceDate))existing.exDates.push(occurrenceDate);
+   data.events.push({id:Date.now(),parentId:id,title,date,start,end,member,memo,allDay,repeat:'none',repeatUntil:'',exDates:[]});
+  }else{
+   const baseDate=(wasRecurring&&date===occurrenceDate)?existing.date:date;
+   const obj={
+    id:id||Date.now(),
+    title,
+    date:baseDate,
+    start,
+    end,
+    member,
+    memo,
+    allDay,
+    repeat,
+    repeatUntil,
+    exDates:existing?.exDates||[]
+   };
+   if(existing?.parentId)obj.parentId=existing.parentId;
+   if(id){
+    const i=data.events.findIndex(x=>x.id===id);
+    data.events[i]=obj;
+   }else{
+    data.events.push(obj);
+   }
+  }
+  selectedDate=date;
+  save();closeSheet();render();toast('予定を保存しました');return true;
+ }catch(err){console.error(err);toast('予定の保存に失敗しました');return false}
+}
+function deleteEvent(id,occurrenceDate,form){
+ const existing=data.events.find(x=>x.id===id);
+ if(!existing)return;
+ const scopeInput=form?.querySelector('input[name="editScope"]:checked');
+ const scope=scopeInput?scopeInput.value:'all';
+ if(existing.repeat&&existing.repeat!=='none'&&scope==='single'){
+  existing.exDates=existing.exDates||[];
+  if(!existing.exDates.includes(occurrenceDate))existing.exDates.push(occurrenceDate);
+  toast(`${occurrenceDate} の予定だけ削除しました`);
+ }else{
+  data.events=data.events.filter(x=>x.id!==id&&x.parentId!==id);
+  toast('予定を削除しました');
+ }
+ save();closeSheet();render();
+}
+
+function settingsHTML(){
+ const canDelete=data.members.length>1;
+ const standalone=isStandalone();
+ return `<h1 class="page-title">設定</h1>
+ <section class="card">
+  <div class="card-head"><h2>スマホにアプリとしてインストール</h2><span class="subtle">${standalone?'アプリ起動中':'ホーム画面に追加可能'}</span></div>
+  ${standalone
+   ?'<div class="install-guide"><p>現在、ホーム画面のアプリとして全画面起動しています。</p></div>'
+   :`${deferredPrompt?'<div style="margin-bottom:10px"><button type="button" class="primary" style="width:100%" onclick="triggerInstall()">＋ ホーム画面にインストール</button></div>':''}
+     <div class="install-guide">
+      <p><strong>iPhone（Safari）：</strong>画面下の共有ボタン（□↑）→「ホーム画面に追加」をタップ</p>
+      <p><strong>Android（Chrome）：</strong>右上のメニュー（⋮）→「アプリをインストール」または「ホーム画面に追加」をタップ</p>
+     </div>`
+  }
+ </section>
+ <section class="card">
+  <div class="card-head"><h2>家族メンバー設定（${data.members.length}人）</h2><span class="subtle">名前・カラーの編集、追加削除</span></div>
+  <form id="members-form" onsubmit="return false;">
+   ${data.members.map(m=>`
+    <div class="settings-row">
+     <div class="member-edit-left">
+      <i class="dot" style="background:${m.color}"></i>
+      <input type="text" data-member-id="${m.id}" value="${esc(m.name)}" placeholder="表示名" required>
+     </div>
+     <div class="color-picker">
+      ${PALETTE.map(c=>`<button type="button" class="color-swatch ${m.color===c?'active':''}" style="background:${c}" onclick="changeMemberColor('${m.id}','${c}')" aria-label="カラー選択"></button>`).join('')}
+     </div>
+     ${canDelete?`<button type="button" class="danger-btn" onclick="removeMember('${m.id}')">削除</button>`:''}
+    </div>
+   `).join('')}
+   <div class="sheet-actions"><button type="button" class="primary" onclick="saveMembers()">変更を保存</button></div>
+  </form>
+  <div class="add-member-box">
+   <input type="text" id="new-member-name" placeholder="新しいメンバー名（例：おじいちゃん）">
+   <button type="button" class="secondary" onclick="addMember()">＋ メンバーを追加</button>
+  </div>
+ </section>
+ <section class="card">
+  <div class="card-head"><h2>データ管理</h2></div>
+  <div class="settings-row"><span>購入済み商品の自動削除</span><span class="subtle">チェックから24時間後に自動削除（履歴は保持）</span></div>
+  <div class="settings-row"><span>サンプルデータに戻す</span><button class="secondary" onclick="resetData()">初期化</button></div>
+ </section>`;
+}
+function changeMemberColor(id,color){
+ const m=findMember(id);
+ if(!m)return;
+ m.color=color;
+ save();
+ render();
+}
+function saveMembers(){
+ const inputs=document.querySelectorAll('#members-form input[data-member-id]');
+ inputs.forEach(inp=>{
+  const id=inp.dataset.memberId;
+  const m=findMember(id);
+  const val=inp.value.trim();
+  if(m&&val)m.name=val;
+ });
+ save();
+ render();
+ toast('家族メンバーの設定を保存しました');
+}
+function addMember(){
+ const inp=document.getElementById('new-member-name');
+ const name=inp.value.trim();
+ if(!name){toast('追加するメンバー名を入力してください');inp.focus();return}
+ const usedColors=new Set(data.members.map(m=>m.color));
+ const nextColor=PALETTE.find(c=>!usedColors.has(c))||PALETTE[data.members.length%PALETTE.length];
+ data.members.push({id:'m_'+Date.now(),name,color:nextColor});
+ save();
+ render();
+ toast(`「${name}」を追加しました`);
+}
+function removeMember(id){
+ if(data.members.length<=1){toast('メンバーは最低1人必要です');return}
+ const target=findMember(id);
+ if(!target||!confirm(`「${target.name}」を削除しますか？\n（このメンバーの予定は「${data.members.find(m=>m.id!==id).name}」に引き継がれます）`))return;
+ data.members=data.members.filter(m=>m.id!==id);
+ const fallbackId=data.members[0].id;
+ data.events.forEach(e=>{if(e.member===id)e.member=fallbackId});
+ data.items.forEach(x=>{if(x.assignee===id)x.assignee='未指定'});
+ save();
+ render();
+ toast(`「${target.name}」を削除しました`);
+}
+function resetData(){
+ if(!confirm('すべてのデータを初期状態に戻しますか？'))return;
+ localStorage.removeItem('fh-data');
+ location.reload();
+}
+
+setInterval(()=>{if(purgeExpiredItems())render()},60*1000);
+render();
+</script>
+</body>
+</html>
