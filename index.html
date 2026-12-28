@@ -10,35 +10,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>Family Hub</title>
 <link rel="manifest" href="./manifest.json">
-<link id="apple-icon" rel="apple-touch-icon">
-<link id="favicon" rel="icon" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="icon" type="image/png" href="./icon-192.png">
 <script>
-// iOS / ブラウザタブ用のアイコン生成
-(function setupIcons(){
- const svgIcon=`<svg xmlns="http://w3.org" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#F5F1E8"/>
-  <rect x="36" y="36" width="440" height="440" rx="88" fill="#FFFCF7" stroke="#CFC5B8" stroke-width="10"/>
-  <path d="M256 118L118 232h42v142h192V232h42L256 118z" fill="#A9B7A0"/>
-  <circle cx="212" cy="276" r="24" fill="#CDAA9C"/>
-  <circle cx="300" cy="276" r="24" fill="#D8BD83"/>
-  <path d="M204 334c18-18 86-18 104 0" fill="none" stroke="#4F463C" stroke-width="16" stroke-linecap="round"/>
- </svg>`;
- const iconDataUrl='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svgIcon);
- document.getElementById('favicon').href=iconDataUrl;
- document.getElementById('apple-icon').href=iconDataUrl;
- const img=new Image();
- img.onload=function(){
-  try{
-   const c=document.createElement('canvas');
-   c.width=512;c.height=512;
-   c.getContext('2d').drawImage(img,0,0,512,512);
-   document.getElementById('apple-icon').href=c.toDataURL('image/png');
-  }catch(e){}
- };
- img.src=iconDataUrl;
-})();
-
-// 実体ファイル sw.js の登録（Android Chrome の PWA インストール必須条件）
 if('serviceWorker' in navigator){
  window.addEventListener('load',()=>{
   navigator.serviceWorker.register('./sw.js').catch(err=>console.error('SW登録失敗:',err));
@@ -173,6 +147,62 @@ function triggerInstall(){
 }
 function isStandalone(){
  return window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+}
+
+// 実体PNGアイコン生成・ダウンロード機能
+function downloadAppIcon(size){
+ const c=document.createElement('canvas');
+ c.width=size;c.height=size;
+ const ctx=c.getContext('2d');
+ const s=size/512;
+ ctx.scale(s,s);
+
+ // 背景角丸
+ ctx.fillStyle='#F5F1E8';
+ ctx.fillRect(0,0,512,512);
+ ctx.fillStyle='#FFFCF7';
+ ctx.beginPath();
+ ctx.roundRect(36,36,440,440,88);
+ ctx.fill();
+ ctx.strokeStyle='#CFC5B8';
+ ctx.lineWidth=10;
+ ctx.stroke();
+
+ // 家のシルエット
+ ctx.fillStyle='#A9B7A0';
+ ctx.beginPath();
+ ctx.moveTo(256,118);
+ ctx.lineTo(118,232);
+ ctx.lineTo(160,232);
+ ctx.lineTo(160,374);
+ ctx.lineTo(352,374);
+ ctx.lineTo(352,232);
+ ctx.lineTo(394,232);
+ ctx.closePath();
+ ctx.fill();
+
+ // 家族ドット
+ ctx.fillStyle='#CDAA9C';
+ ctx.beginPath();ctx.arc(212,276,24,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#D8BD83';
+ ctx.beginPath();ctx.arc(300,276,24,0,Math.PI*2);ctx.fill();
+
+ // スマイルライン
+ ctx.strokeStyle='#4F463C';
+ ctx.lineWidth=16;
+ ctx.lineCap='round';
+ ctx.beginPath();
+ ctx.moveTo(204,334);
+ ctx.quadraticCurveTo(256,316,308,334);
+ ctx.stroke();
+
+ c.toBlob(blob=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=`icon-${size}.png`;
+  a.click();
+  toast(`icon-${size}.png を保存しました`);
+ },'image/png');
 }
 
 const today=new Date();
@@ -588,13 +618,17 @@ function settingsHTML(){
  const standalone=isStandalone();
  return `<h1 class="page-title">設定</h1>
  <section class="card">
-  <div class="card-head"><h2>スマホにアプリとしてインストール</h2><span class="subtle">${standalone?'アプリ起動中':'ホーム画面に追加可能'}</span></div>
+  <div class="card-head"><h2>スマホにアプリとしてインストール</h2><span class="subtle">${standalone?'アプリ起動中':'PWA対応'}</span></div>
   ${standalone
    ?'<div class="install-guide"><p>現在、ホーム画面のアプリとして全画面起動しています。</p></div>'
    :`${deferredPrompt?'<div style="margin-bottom:10px"><button type="button" class="primary" style="width:100%" onclick="triggerInstall()">＋ アプリをインストール</button></div>':''}
      <div class="install-guide">
-      <p><strong>Android（Chrome）：</strong>右上のメニュー（⋮）→「アプリをインストール」をタップ</p>
+      <p><strong>Android（Chrome）：</strong>右上のメニュー（⋮）→「ホーム画面に追加」→「インストール」をタップ</p>
       <p><strong>iPhone（Safari）：</strong>画面下の共有ボタン（□↑）→「ホーム画面に追加」をタップ</p>
+     </div>
+     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="secondary" onclick="downloadAppIcon(192)">icon-192.png を生成</button>
+      <button type="button" class="secondary" onclick="downloadAppIcon(512)">icon-512.png を生成</button>
      </div>`
   }
  </section>
