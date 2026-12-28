@@ -10,8 +10,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>Family Hub</title>
 <link rel="manifest" href="./manifest.json">
-<link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="icon" type="image/png" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon.png">
+<link rel="icon" type="image/png" href="./icon.png">
 <script>
 if('serviceWorker' in navigator){
  window.addEventListener('load',()=>{
@@ -147,62 +147,6 @@ function triggerInstall(){
 }
 function isStandalone(){
  return window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
-}
-
-// 実体PNGアイコン生成・ダウンロード機能
-function downloadAppIcon(size){
- const c=document.createElement('canvas');
- c.width=size;c.height=size;
- const ctx=c.getContext('2d');
- const s=size/512;
- ctx.scale(s,s);
-
- // 背景角丸
- ctx.fillStyle='#F5F1E8';
- ctx.fillRect(0,0,512,512);
- ctx.fillStyle='#FFFCF7';
- ctx.beginPath();
- ctx.roundRect(36,36,440,440,88);
- ctx.fill();
- ctx.strokeStyle='#CFC5B8';
- ctx.lineWidth=10;
- ctx.stroke();
-
- // 家のシルエット
- ctx.fillStyle='#A9B7A0';
- ctx.beginPath();
- ctx.moveTo(256,118);
- ctx.lineTo(118,232);
- ctx.lineTo(160,232);
- ctx.lineTo(160,374);
- ctx.lineTo(352,374);
- ctx.lineTo(352,232);
- ctx.lineTo(394,232);
- ctx.closePath();
- ctx.fill();
-
- // 家族ドット
- ctx.fillStyle='#CDAA9C';
- ctx.beginPath();ctx.arc(212,276,24,0,Math.PI*2);ctx.fill();
- ctx.fillStyle='#D8BD83';
- ctx.beginPath();ctx.arc(300,276,24,0,Math.PI*2);ctx.fill();
-
- // スマイルライン
- ctx.strokeStyle='#4F463C';
- ctx.lineWidth=16;
- ctx.lineCap='round';
- ctx.beginPath();
- ctx.moveTo(204,334);
- ctx.quadraticCurveTo(256,316,308,334);
- ctx.stroke();
-
- c.toBlob(blob=>{
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);
-  a.download=`icon-${size}.png`;
-  a.click();
-  toast(`icon-${size}.png を保存しました`);
- },'image/png');
 }
 
 const today=new Date();
@@ -625,10 +569,6 @@ function settingsHTML(){
      <div class="install-guide">
       <p><strong>Android（Chrome）：</strong>右上のメニュー（⋮）→「ホーム画面に追加」→「インストール」をタップ</p>
       <p><strong>iPhone（Safari）：</strong>画面下の共有ボタン（□↑）→「ホーム画面に追加」をタップ</p>
-     </div>
-     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-      <button type="button" class="secondary" onclick="downloadAppIcon(192)">icon-192.png を生成</button>
-      <button type="button" class="secondary" onclick="downloadAppIcon(512)">icon-512.png を生成</button>
      </div>`
   }
  </section>
