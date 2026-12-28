@@ -9,159 +9,134 @@
 <meta name="apple-mobile-web-app-title" content="Family Hub">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Family Hub</title>
+<link rel="manifest" href="./manifest.json">
 <link id="apple-icon" rel="apple-touch-icon">
 <link id="favicon" rel="icon" type="image/svg+xml">
-<link id="pwa-manifest" rel="manifest">
 <script>
-(function setupPWA(){
+// iOS / ブラウザタブ用のアイコン生成
+(function setupIcons(){
  const svgIcon=`<svg xmlns="http://w3.org" viewBox="0 0 512 512">
   <rect width="512" height="512" rx="112" fill="#F5F1E8"/>
   <rect x="36" y="36" width="440" height="440" rx="88" fill="#FFFCF7" stroke="#CFC5B8" stroke-width="10"/>
   <path d="M256 118L118 232h42v142h192V232h42L256 118z" fill="#A9B7A0"/>
   <circle cx="212" cy="276" r="24" fill="#CDAA9C"/>
   <circle cx="300" cy="276" r="24" fill="#D8BD83"/>
-  <path d="M204 334c18-18 86-18 104 0" fill="none" stroke="#665C50" stroke-width="16" stroke-linecap="round"/>
+  <path d="M204 334c18-18 86-18 104 0" fill="none" stroke="#4F463C" stroke-width="16" stroke-linecap="round"/>
  </svg>`;
  const iconDataUrl='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svgIcon);
  document.getElementById('favicon').href=iconDataUrl;
  document.getElementById('apple-icon').href=iconDataUrl;
-
- // PNGアイコンをCanvasから生成（Android/iOSホーム画面用）
  const img=new Image();
  img.onload=function(){
   try{
    const c=document.createElement('canvas');
    c.width=512;c.height=512;
-   const ctx=c.getContext('2d');
-   ctx.drawImage(img,0,0,512,512);
-   const pngUrl=c.toDataURL('image/png');
-   document.getElementById('apple-icon').href=pngUrl;
-
-   const manifest={
-    name:'Family Hub - 家族の毎日を、ひとつに。',
-    short_name:'Family Hub',
-    description:'家族でスケジュールと買い物リストを共有するアプリ',
-    start_url:location.href.split('#')[0],
-    display:'standalone',
-    orientation:'portrait',
-    background_color:'#F5F1E8',
-    theme_color:'#F5F1E8',
-    icons:[
-     {src:pngUrl,sizes:'512x512',type:'image/png',purpose:'any maskable'},
-     {src:iconDataUrl,sizes:'any',type:'image/svg+xml'}
-    ]
-   };
-   const mBlob=new Blob([JSON.stringify(manifest)],{type:'application/manifest+json'});
-   document.getElementById('pwa-manifest').href=URL.createObjectURL(mBlob);
+   c.getContext('2d').drawImage(img,0,0,512,512);
+   document.getElementById('apple-icon').href=c.toDataURL('image/png');
   }catch(e){}
  };
  img.src=iconDataUrl;
-
- // オフラインキャッシュ用Service Worker（HTTPS環境で有効）
- if('serviceWorker' in navigator&&location.protocol==='https:'){
-  const swCode=`
-   const CACHE='family-hub-v1';
-   self.addEventListener('install',e=>{
-    e.waitUntil(caches.open(CACHE).then(c=>c.addAll([self.registration.scope])));
-    self.skipWaiting();
-   });
-   self.addEventListener('activate',e=>{
-    e.waitUntil(self.clients.claim());
-   });
-   self.addEventListener('fetch',e=>{
-    if(e.request.method!=='GET')return;
-    e.respondWith(
-     fetch(e.request).then(res=>{
-      const copy=res.clone();
-      caches.open(CACHE).then(c=>c.put(e.request,copy));
-      return res;
-     }).catch(()=>caches.match(e.request))
-    );
-   });
-  `;
-  const swBlob=new Blob([swCode],{type:'application/javascript'});
-  navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(()=>{});
- }
 })();
+
+// 実体ファイル sw.js の登録（Android Chrome の PWA インストール必須条件）
+if('serviceWorker' in navigator){
+ window.addEventListener('load',()=>{
+  navigator.serviceWorker.register('./sw.js').catch(err=>console.error('SW登録失敗:',err));
+ });
+}
 </script>
 <style>
 :root{
- --bg:#F5F1E8;--card:#DED6C9;--text:#665C50;--muted:#8A8074;
+ --bg:#F5F1E8;--card:#DED6C9;--text:#4A4137;--muted:#756B5F;
  --papa:#A9B7A0;--mama:#CDAA9C;--child:#D8BD83;--white:#FFFCF7;
- --line:#CFC5B8;--accent:#8C806F;--danger:#A66D62;--shadow:0 8px 24px #665c5012;
+ --line:#C9BFB2;--accent:#7A6E5F;--danger:#A6564B;--shadow:0 6px 20px #4a413712;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;overscroll-behavior-y:none}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;overscroll-behavior-y:none;line-height:1.45;-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit} button{cursor:pointer}
-.app{max-width:1080px;margin:auto;min-height:100vh;padding-top:env(safe-area-inset-top);padding-bottom:calc(88px + env(safe-area-inset-bottom))}
-header{padding:18px 22px 12px;display:flex;align-items:center;justify-content:space-between}
-.brand{font-weight:800;font-size:21px;letter-spacing:.2px}.brand small{display:block;font-size:11px;font-weight:500;color:var(--muted);letter-spacing:1.5px}
-.header-actions{display:flex;gap:8px}.iconbtn{border:0;background:var(--white);border-radius:14px;padding:10px 13px;box-shadow:var(--shadow)}
-main{padding:8px 18px 24px}.page-title{font-size:24px;margin:6px 0 16px;font-weight:750}
-.card{background:var(--white);border:1px solid #e6ded2;border-radius:20px;padding:16px;margin-bottom:14px;box-shadow:var(--shadow)}
-.card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
-.card-head h2{font-size:16px;margin:0}.subtle{color:var(--muted);font-size:12px}
-.pill{border:0;border-radius:999px;padding:8px 12px;background:var(--bg);font-size:12px}
-.primary{background:var(--text);color:white;border:0;border-radius:13px;padding:11px 16px;font-weight:650}
-.secondary{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:9px 12px}
-.danger-btn{background:transparent;border:1px solid #d8b8b2;color:var(--danger);border-radius:10px;padding:7px 10px;font-size:12px}
+.app{max-width:1080px;margin:auto;min-height:100vh;padding-top:env(safe-area-inset-top);padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+header{padding:18px 20px 10px;display:flex;align-items:center;justify-content:space-between}
+.brand{font-weight:800;font-size:22px;letter-spacing:.2px}.brand small{display:block;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:1px;margin-top:1px}
+.header-actions{display:flex;gap:8px}.iconbtn{border:1px solid #e6ded2;background:var(--white);border-radius:14px;padding:10px 14px;font-size:18px;box-shadow:var(--shadow)}
+main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-weight:800;letter-spacing:-.2px}
+.card{background:var(--white);border:1px solid #e2d9cb;border-radius:20px;padding:16px;margin-bottom:14px;box-shadow:var(--shadow)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.card-head h2{font-size:17px;margin:0;font-weight:750}.subtle{color:var(--muted);font-size:13px;font-weight:500}
+.pill{border:1px solid #dfd6c8;border-radius:999px;padding:8px 13px;background:var(--bg);font-size:12px;font-weight:650;white-space:nowrap}
+.primary{background:var(--text);color:#FFFCF7;border:0;border-radius:13px;padding:11px 16px;font-weight:700;font-size:14px}
+.secondary{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 13px;font-weight:600;font-size:13px}
+.danger-btn{background:transparent;border:1px solid #d8b8b2;color:var(--danger);border-radius:10px;padding:8px 11px;font-size:13px;font-weight:600}
 .grid-home{display:grid;grid-template-columns:1.2fr .8fr;gap:14px}
-.member-filter{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}
-.filter-chip{display:inline-flex;align-items:center;gap:5px;border:1.5px solid var(--line);background:var(--white);color:var(--muted);border-radius:999px;padding:5px 11px;font-size:12px;transition:all .15s}
-.filter-chip.active{border-color:var(--text);background:#EFE7D8;color:var(--text);font-weight:700}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex-shrink:0}
-.calendar-toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
-.calendar-toolbar strong{font-size:17px}.arrows{display:flex;gap:5px}.arrows button{border:0;background:var(--bg);border-radius:9px;padding:7px 11px}
+.member-filter{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.filter-chip{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);background:var(--white);color:var(--muted);border-radius:999px;padding:7px 13px;font-size:13px;font-weight:600;transition:all .15s}
+.filter-chip.active{border-color:var(--text);background:#EBE1D1;color:var(--text);font-weight:800}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.calendar-toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.calendar-toolbar strong{font-size:18px;font-weight:800}.arrows{display:flex;gap:6px}.arrows button{border:1px solid #e2d9cb;background:var(--bg);border-radius:10px;padding:8px 13px;font-size:14px;font-weight:700}
 .calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
-.dayname{text-align:center;font-size:11px;color:var(--muted);padding:5px 0}
-.day{min-height:74px;border-radius:10px;background:#F8F5EF;padding:6px 5px;font-size:12px;cursor:pointer;border:1.5px solid transparent;transition:border-color .15s,background .15s}
-.day.other{opacity:.35}.day.today{background:#F0EADF}.day.selected{border-color:var(--accent);background:#EFE7D8}.daynum{font-weight:650}
-.event-dot{display:block;margin-top:4px;border-radius:5px;padding:2px 4px;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.event-list,.shopping-list{display:flex;flex-direction:column;gap:8px}
-.event-row,.shop-row{display:flex;align-items:center;gap:10px;padding:10px;border-radius:13px;background:#F8F5EF}
-.event-row{cursor:pointer}
-.event-time{width:54px;font-size:12px;color:var(--muted);flex-shrink:0}
-.event-name{font-size:13px;flex:1}.repeat-badge{font-size:11px;color:var(--muted);margin-left:4px}.member-tag{font-size:10px;padding:4px 7px;border-radius:99px}
-.shop-row input[type=checkbox]{width:19px;height:19px;accent-color:#8C806F}
-.shop-name{flex:1;font-size:14px;cursor:pointer}.shop-name.done{text-decoration:line-through;color:#9B9287}
-.qty{font-size:12px;color:var(--muted)}.category-head{display:flex;align-items:center;justify-content:space-between;padding:9px 4px;cursor:pointer;font-weight:700;font-size:13px}
-.tabs{display:flex;background:#EAE3D8;border-radius:14px;padding:4px;margin-bottom:14px}
-.tabs button{flex:1;border:0;background:transparent;padding:10px;border-radius:11px;font-size:13px}
-.tabs button.active{background:var(--white);box-shadow:var(--shadow);font-weight:700}
-.bottomnav{position:fixed;bottom:0;left:0;right:0;background:#FFFCF7ed;backdrop-filter:blur(12px);border-top:1px solid #e3dbcf;display:flex;justify-content:center;z-index:5}
-.bottomnav-inner{width:min(1080px,100%);display:flex;justify-content:space-around;padding:9px 12px max(9px,env(safe-area-inset-bottom))}
-.navitem{border:0;background:transparent;color:var(--muted);font-size:11px;min-width:84px;padding:4px}.navitem b{display:block;font-size:20px;margin-bottom:2px}.navitem.active{color:var(--text);font-weight:800}
+.dayname{text-align:center;font-size:12px;font-weight:700;color:var(--muted);padding:4px 0 6px}
+.dayname:first-child{color:#A6564B}
+.dayname:last-child{color:#5A758C}
+.day{min-height:76px;border-radius:11px;background:#F8F5EF;padding:5px 4px;font-size:13px;cursor:pointer;border:2px solid transparent;transition:border-color .15s,background .15s;overflow:hidden}
+.day.other{opacity:.38}.day.today{background:#EDE5D6;border-color:#C7BA9F}.day.selected{border-color:var(--text);background:#EAE0CE}.daynum{font-weight:750;font-size:13px;line-height:1.2;margin-bottom:2px}
+.day.today .daynum{display:inline-block;background:var(--text);color:#FFFCF7;border-radius:6px;padding:1px 5px;font-size:12px}
+.event-dot{display:block;margin-top:3px;border-radius:5px;padding:2px 4px;font-size:11px;font-weight:650;color:#2E2822;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+.more-count{display:block;font-size:10px;font-weight:700;color:var(--muted);margin-top:2px;text-align:right}
+.event-list,.shopping-list{display:flex;flex-direction:column;gap:9px}
+.event-row,.shop-row{display:flex;align-items:center;gap:10px;padding:12px;border-radius:14px;background:#F8F5EF;border:1px solid #ECE4D8}
+.event-row{cursor:pointer;min-height:48px}
+.event-time{width:54px;font-size:13px;font-weight:700;color:var(--muted);flex-shrink:0}
+.event-name{font-size:15px;font-weight:650;flex:1;line-height:1.35}.repeat-badge{font-size:12px;color:var(--muted);margin-left:5px}
+.member-tag{font-size:11px;font-weight:750;color:#2E2822;padding:4px 9px;border-radius:99px;white-space:nowrap;flex-shrink:0}
+.shop-row{min-height:50px}
+.shop-row input[type=checkbox]{width:22px;height:22px;accent-color:#665C50;flex-shrink:0}
+.shop-name{flex:1;font-size:15px;font-weight:600;cursor:pointer;line-height:1.35}.shop-name.done{text-decoration:line-through;color:#9B9287}
+.qty{font-size:13px;font-weight:700;color:var(--muted)}.category-head{display:flex;align-items:center;justify-content:space-between;padding:10px 4px;cursor:pointer;font-weight:800;font-size:15px}
+.tabs{display:flex;background:#E6DDD0;border-radius:15px;padding:4px;margin-bottom:14px}
+.tabs button{flex:1;border:0;background:transparent;padding:11px;border-radius:12px;font-size:14px;font-weight:600}
+.tabs button.active{background:var(--white);box-shadow:var(--shadow);font-weight:800}
+.bottomnav{position:fixed;bottom:0;left:0;right:0;background:#FFFCF7f5;backdrop-filter:blur(12px);border-top:1px solid #dfd6c8;display:flex;justify-content:center;z-index:5}
+.bottomnav-inner{width:min(1080px,100%);display:flex;justify-content:space-around;padding:8px 8px max(8px,env(safe-area-inset-bottom))}
+.navitem{border:0;background:transparent;color:var(--muted);font-size:12px;font-weight:600;min-width:92px;padding:5px 4px;border-radius:12px}.navitem b{display:block;font-size:21px;margin-bottom:2px}.navitem.active{color:var(--text);font-weight:800;background:#F3ECE0}
 .list-actions{display:flex;gap:8px;flex-wrap:wrap}
-.empty{padding:30px 10px;text-align:center;color:var(--muted);font-size:13px}
-.history-day{font-weight:750;font-size:13px;margin:14px 3px 7px}
-.settings-row{display:flex;justify-content:space-between;align-items:center;padding:12px 3px;border-bottom:1px solid #eee7dd;font-size:14px;gap:10px}
+.empty{padding:28px 10px;text-align:center;color:var(--muted);font-size:14px}
+.history-day{font-weight:800;font-size:14px;margin:16px 4px 8px}
+.settings-row{display:flex;justify-content:space-between;align-items:center;padding:14px 3px;border-bottom:1px solid #eee7dd;font-size:15px;gap:10px;flex-wrap:wrap}
 .settings-row:last-child{border:0}
-.member-edit-left{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
-.member-edit-left input[type=text]{border:1px solid var(--line);background:#FFFEFC;border-radius:10px;padding:8px 11px;width:100%;max-width:200px}
-.color-picker{display:flex;gap:5px;flex-wrap:wrap}
-.color-swatch{width:22px;height:22px;border-radius:50%;border:2px solid transparent;padding:0}
-.color-swatch.active{border-color:var(--text);transform:scale(1.1)}
+.member-edit-left{display:flex;align-items:center;gap:8px;flex:1;min-width:160px}
+.member-edit-left input[type=text]{border:1px solid var(--line);background:#FFFEFC;border-radius:10px;padding:9px 12px;width:100%;max-width:220px;font-size:15px}
+.color-picker{display:flex;gap:6px;flex-wrap:wrap}
+.color-swatch{width:26px;height:26px;border-radius:50%;border:2px solid transparent;padding:0}
+.color-swatch.active{border-color:var(--text);transform:scale(1.12)}
 .add-member-box{display:flex;gap:8px;margin-top:14px;padding-top:14px;border-top:1px dashed var(--line);flex-wrap:wrap}
-.add-member-box input{flex:1;min-width:140px;border:1px solid var(--line);background:#FFFEFC;border-radius:10px;padding:9px 11px}
-.install-guide{background:#F8F5EF;border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.6}
-.install-guide p{margin:4px 0}
-.sheet-backdrop{position:fixed;inset:0;background:#332d2670;z-index:10;display:flex;align-items:flex-end;justify-content:center}
-.sheet{width:min(620px,100%);max-height:90vh;overflow:auto;background:var(--white);border-radius:24px 24px 0 0;padding:20px 20px calc(28px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px #0002}
-.sheet h2{margin:0 0 16px;font-size:19px}.field{display:flex;flex-direction:column;gap:6px;margin:12px 0;font-size:12px;color:var(--muted)}
-.field input,.field select,.field textarea{border:1px solid var(--line);background:#FFFEFC;border-radius:11px;padding:11px;color:var(--text);font-size:16px}
+.add-member-box input{flex:1;min-width:160px;border:1px solid var(--line);background:#FFFEFC;border-radius:11px;padding:10px 12px;font-size:15px}
+.install-guide{background:#F8F5EF;border-radius:14px;padding:13px 15px;font-size:14px;line-height:1.65}
+.install-guide p{margin:5px 0}
+.sheet-backdrop{position:fixed;inset:0;background:#2e282278;z-index:10;display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:min(620px,100%);max-height:92vh;overflow:auto;background:var(--white);border-radius:24px 24px 0 0;padding:22px 20px calc(28px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px #0003}
+.sheet h2{margin:0 0 16px;font-size:20px;font-weight:800}.field{display:flex;flex-direction:column;gap:6px;margin:13px 0;font-size:13px;font-weight:700;color:var(--muted)}
+.field input,.field select,.field textarea{border:1px solid var(--line);background:#FFFEFC;border-radius:12px;padding:12px;color:var(--text);font-size:16px;font-weight:500}
 .field input:disabled{opacity:.45;background:#F2EDE4;cursor:not-allowed}
-.check-row{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:14px;color:var(--text);cursor:pointer}
-.check-row input[type=checkbox]{width:18px;height:18px;accent-color:#8C806F}
+.check-row{display:flex;align-items:center;gap:10px;margin:12px 0;font-size:15px;font-weight:600;color:var(--text);cursor:pointer}
+.check-row input[type=checkbox]{width:20px;height:20px;accent-color:#665C50}
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.scope-box{background:#F8F5EF;border-radius:12px;padding:10px 12px;margin:12px 0;font-size:13px}
-.scope-box label{display:flex;align-items:center;gap:7px;margin:6px 0;cursor:pointer}
-.cancel-notice{background:#F8EFEA;color:var(--danger);border-radius:12px;padding:10px 12px;margin:12px 0;font-size:12px}
-.sheet-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
-.toast{position:fixed;bottom:calc(92px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#665C50;color:white;padding:10px 16px;border-radius:99px;font-size:12px;z-index:20;box-shadow:var(--shadow);max-width:90vw;text-align:center}
+.scope-box{background:#F8F5EF;border-radius:12px;padding:12px 14px;margin:12px 0;font-size:14px}
+.scope-box label{display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer}
+.cancel-notice{background:#F8EFEA;color:var(--danger);border-radius:12px;padding:11px 13px;margin:12px 0;font-size:13px;font-weight:600}
+.sheet-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
+.toast{position:fixed;bottom:calc(94px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#4A4137;color:#FFFCF7;padding:11px 18px;border-radius:99px;font-size:13px;font-weight:600;z-index:20;box-shadow:var(--shadow);max-width:92vw;text-align:center}
 .hidden{display:none!important}
 @media(max-width:720px){
- header{padding:17px 16px 8px}main{padding:8px 12px 18px}.grid-home{grid-template-columns:1fr}
- .day{min-height:56px;padding:5px 3px}.event-dot{font-size:9px;padding:2px}.page-title{font-size:22px}
+ header{padding:14px 14px 8px}
+ main{padding:4px 10px 20px}
+ .card{padding:14px 12px;border-radius:18px}
+ .grid-home{grid-template-columns:1fr}
+ .calendar{gap:3px}
+ .day{min-height:64px;padding:4px 3px;border-radius:9px}
+ .daynum{font-size:12px}
+ .event-dot{font-size:10px;padding:2px 3px;margin-top:2px}
+ .page-title{font-size:22px;margin-bottom:12px}
+ .two-col{grid-template-columns:1fr}
 }
 </style>
 </head>
@@ -347,14 +322,14 @@ function homeHTML(){
  const todays=eventsForDate(iso(today));
  const preview=data.items.filter(x=>!x.done).sort((a,b)=>b.created-a.created).slice(0,5);
  return `<h1 class="page-title">おかえりなさい</h1>${filterBarHTML()}
- <div class="grid-home"><section class="card"><div class="card-head"><h2>今月のカレンダー</h2><button class="pill" onclick="showPage('calendar')">カレンダーを開く →</button></div>${miniCalendar()}</section>
- <section class="card"><div class="card-head"><h2>今日の予定${memberFilter!=='all'?`（${esc(memberName(memberFilter))}）`:''}</h2><span class="subtle">${todays.length}件</span></div>${todays.length?`<div class="event-list">${todays.slice(0,5).map(eventRow).join('')}</div>`:'<div class="empty">該当する予定はありません</div>'}<button class="secondary" style="width:100%;margin-top:10px" onclick="showPage('calendar')">すべて見る</button></section></div>
+ <div class="grid-home"><section class="card"><div class="card-head"><h2>今月のカレンダー</h2><button class="pill" onclick="showPage('calendar')">開く →</button></div>${miniCalendar()}</section>
+ <section class="card"><div class="card-head"><h2>今日の予定${memberFilter!=='all'?`（${esc(memberName(memberFilter))}）`:''}</h2><span class="subtle">${todays.length}件</span></div>${todays.length?`<div class="event-list">${todays.slice(0,5).map(eventRow).join('')}</div>`:'<div class="empty">該当する予定はありません</div>'}<button class="secondary" style="width:100%;margin-top:12px" onclick="showPage('calendar')">カレンダーを見る</button></section></div>
  ${preview.length?`<section class="card"><div class="card-head"><h2>買い物リスト</h2><button class="pill" onclick="showPage('shopping')">すべて見る →</button></div><div class="shopping-list">${preview.map(itemRow).join('')}</div></section>`:''}`;
 }
 function miniCalendar(){
  let y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),days=[];
  for(let i=0;i<35;i++){let d=new Date(start);d.setDate(start.getDate()+i);days.push(d)}
- return `<div class="calendar-toolbar"><strong>${y}年 ${m+1}月</strong><div class="arrows"><button onclick="changeMonth(-1)">‹</button><button onclick="changeMonth(1)">›</button></div></div><div class="calendar">${['日','月','火','水','木','金','土'].map(x=>`<div class="dayname">${x}</div>`).join('')}${days.map(d=>{let ds=iso(d),ev=eventsForDate(ds);return `<div class="day ${d.getMonth()!==m?'other':''} ${ds===iso(today)?'today':''}" onclick="selectedDate='${ds}';showPage('calendar')"><div class="daynum">${d.getDate()}</div>${ev.slice(0,2).map(e=>`<span class="event-dot" style="background:${memberColor(e.member)}">${esc(e.title)}</span>`).join('')}</div>`}).join('')}</div>`;
+ return `<div class="calendar-toolbar"><strong>${y}年 ${m+1}月</strong><div class="arrows"><button onclick="changeMonth(-1)">‹</button><button onclick="changeMonth(1)">›</button></div></div><div class="calendar">${['日','月','火','水','木','金','土'].map(x=>`<div class="dayname">${x}</div>`).join('')}${days.map(d=>{let ds=iso(d),ev=eventsForDate(ds);return `<div class="day ${d.getMonth()!==m?'other':''} ${ds===iso(today)?'today':''}" onclick="selectedDate='${ds}';showPage('calendar')"><div class="daynum">${d.getDate()}</div>${ev.slice(0,2).map(e=>`<span class="event-dot" style="background:${memberColor(e.member)}">${esc(e.title)}</span>`).join('')}${ev.length>2?`<span class="more-count">+${ev.length-2}</span>`:''}</div>`}).join('')}</div>`;
 }
 function eventRow(e){
  const occ=e.occurrenceDate||e.date;
@@ -373,10 +348,10 @@ function calendarHTML(){
  <section class="card">
   <div class="calendar-toolbar"><strong>${y}年 ${m+1}月</strong><div class="arrows"><button onclick="changeMonth(-1)">‹</button><button onclick="goToday()">今日</button><button onclick="changeMonth(1)">›</button></div></div>
   ${filterBarHTML()}
-  <div class="calendar">${['日','月','火','水','木','金','土'].map(x=>`<div class="dayname">${x}</div>`).join('')}${days.map(d=>{let ds=iso(d),ev=eventsForDate(ds);return `<div class="day ${d.getMonth()!==m?'other':''} ${ds===iso(today)?'today':''} ${ds===selectedDate?'selected':''}" onclick="selectDate('${ds}')"><div class="daynum">${d.getDate()}</div>${ev.slice(0,3).map(e=>`<span class="event-dot" style="background:${memberColor(e.member)}">${esc(e.title)}</span>`).join('')}${ev.length>3?`<span class="subtle">+${ev.length-3}件</span>`:''}</div>`}).join('')}</div>
+  <div class="calendar">${['日','月','火','水','木','金','土'].map(x=>`<div class="dayname">${x}</div>`).join('')}${days.map(d=>{let ds=iso(d),ev=eventsForDate(ds);return `<div class="day ${d.getMonth()!==m?'other':''} ${ds===iso(today)?'today':''} ${ds===selectedDate?'selected':''}" onclick="selectDate('${ds}')"><div class="daynum">${d.getDate()}</div>${ev.slice(0,2).map(e=>`<span class="event-dot" style="background:${memberColor(e.member)}">${esc(e.title)}</span>`).join('')}${ev.length>2?`<span class="more-count">+${ev.length-2}</span>`:''}</div>`}).join('')}</div>
  </section>
  <div class="card">
-  <div class="card-head"><h2>${formatDateJP(selectedDate)} の予定${memberFilter!=='all'?`（${esc(memberName(memberFilter))}）`:''}</h2><button class="primary" onclick="openEvent(null,'${selectedDate}')">＋ 予定を追加</button></div>
+  <div class="card-head"><h2>${formatDateJP(selectedDate)} の予定${memberFilter!=='all'?`（${esc(memberName(memberFilter))}）`:''}</h2><button class="primary" onclick="openEvent(null,'${selectedDate}')">＋ 追加</button></div>
   ${dayEvents.length?`<div class="event-list">${dayEvents.map(eventRow).join('')}</div>`:'<div class="empty">該当する予定はありません</div>'}
  </div>`;
 }
@@ -387,7 +362,7 @@ function changeMonth(n){month.setMonth(month.getMonth()+n);render()}
 function shoppingHTML(){
  let count=data.items.filter(x=>!x.done).length;
  return `<h1 class="page-title">買い物リスト <span class="subtle">${count}件</span></h1><div class="tabs"><button class="${shoppingTab==='list'?'active':''}" onclick="shoppingTab='list';render()">買い物リスト</button><button class="${shoppingTab==='history'?'active':''}" onclick="shoppingTab='history';render()">購入履歴</button></div>
- ${shoppingTab==='list'?`<div class="list-actions" style="margin-bottom:12px"><button class="primary" onclick="openItem()">＋ 商品を追加</button><button class="secondary" onclick="favoritesSheet()">定番商品から追加</button></div>${cats.map(cat=>{let arr=data.items.filter(x=>(x.category||'その他')===cat).sort((a,b)=>(a.done-b.done)||b.created-a.created);if(!arr.length)return '';return `<section class="card"><div class="category-head" onclick="expanded['${cat}']=!expanded['${cat}'];render()"><span>${expanded[cat]?'▾':'▸'} ${cat} <span class="subtle">${arr.length}件</span></span><span class="subtle">${arr.filter(x=>!x.done).length}件 未購入</span></div>${expanded[cat]?`<div class="shopping-list">${arr.map(itemRow).join('')}</div>`:''}</section>`}).join('')||'<div class="empty">買い物リストは空です</div>'}`
+ ${shoppingTab==='list'?`<div class="list-actions" style="margin-bottom:12px"><button class="primary" onclick="openItem()">＋ 商品を追加</button><button class="secondary" onclick="favoritesSheet()">定番商品から追加</button></div>${cats.map(cat=>{let arr=data.items.filter(x=>(x.category||'その他')===cat).sort((a,b)=>(a.done-b.done)||b.created-a.created);if(!arr.length)return '';return `<section class="card"><div class="category-head" onclick="expanded['${cat}']=!expanded['${cat}'];render()"><span>${expanded[cat]?'▾':'▸'} ${cat} <span class="subtle">(${arr.length})</span></span><span class="subtle">${arr.filter(x=>!x.done).length}件 未購入</span></div>${expanded[cat]?`<div class="shopping-list">${arr.map(itemRow).join('')}</div>`:''}</section>`}).join('')||'<div class="empty">買い物リストは空です</div>'}`
  :historyHTML()}`;
 }
 function historyHTML(){
@@ -404,7 +379,7 @@ function toggleItem(id){
   x.doneAt=Date.now();
   let d=new Date();
   data.history.push({id:Date.now(),name:x.name,category:x.category,date:iso(d),time:d.toTimeString().slice(0,5)});
-  toast('購入済みにしました（24時間後にリストから自動削除されます）');
+  toast('購入済みにしました（24時間後にリストから自動削除）');
  }else{
   x.doneAt=null;
   let i=data.history.findIndex(h=>h.name===x.name&&h.category===x.category);
@@ -423,10 +398,10 @@ function openItem(id){
  openSheet(`<h2>${x?'商品を編集':'商品を追加'}</h2><form onsubmit="return false;">
   <label class="field">商品名<input name="name" required value="${esc(x?.name||'')}" placeholder="例：牛乳"></label>
   <label class="field">数量<input name="qty" type="number" min="1" value="${x?.qty||1}"></label>
-  <details open><summary>詳細設定</summary>
+  <details open><summary style="font-weight:700;font-size:14px;padding:6px 0;cursor:pointer">詳細設定</summary>
    <label class="field">カテゴリー<select name="category">${cats.map(c=>`<option ${x?.category===c?'selected':''}>${c}</option>`).join('')}</select></label>
    <label class="field">購入担当者<select name="assignee">${assigneeOpts.map(o=>`<option value="${o.v}" ${((x?.assignee||'未指定')===o.v)?'selected':''}>${esc(o.l)}</option>`).join('')}</select></label>
-   <label class="field">メモ<textarea name="memo">${esc(x?.memo||'')}</textarea></label>
+   <label class="field">メモ<textarea name="memo" rows="2">${esc(x?.memo||'')}</textarea></label>
   </details>
   <label class="check-row"><input type="checkbox" name="favorite"> 定番商品にも登録する</label>
   <div class="sheet-actions">${x?`<button type="button" class="secondary" onclick="deleteItem(${id})">削除</button>`:''}<button type="button" class="secondary" onclick="closeSheet()">キャンセル</button><button type="button" class="primary" onclick="saveItem(this.closest('form'),${id||'null'})">保存</button></div>
@@ -452,7 +427,7 @@ function saveItem(form,id){
  }catch(err){console.error(err);toast('保存に失敗しました');return false}
 }
 function deleteItem(id){let x=data.items.find(x=>x.id===id);if(!x)return;data.items=data.items.filter(x=>x.id!==id);save();closeSheet();render();toast('削除しました')}
-function favoritesSheet(){openSheet(`<h2>定番商品から追加</h2>${data.favorites.map((f,i)=>`<div class="shop-row"><span class="shop-name">${esc(f.name)}</span><span class="qty">×${f.qty||1}</span><button class="secondary" onclick="addFavorite(${i})">追加</button></div>`).join('')}<div class="sheet-actions"><button class="secondary" onclick="closeSheet()">閉じる</button></div>`)}
+function favoritesSheet(){openSheet(`<h2>定番商品から追加</h2><div class="shopping-list">${data.favorites.map((f,i)=>`<div class="shop-row"><span class="shop-name">${esc(f.name)}</span><span class="qty">×${f.qty||1}</span><button class="secondary" onclick="addFavorite(${i})">追加</button></div>`).join('')}</div><div class="sheet-actions"><button class="secondary" onclick="closeSheet()">閉じる</button></div>`)}
 function addFavorite(i){let f=data.favorites[i];if(data.items.some(x=>x.name.toLowerCase()===f.name.toLowerCase())&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return;data.items.push({id:Date.now(),name:f.name,qty:f.qty||1,category:f.category||'その他',assignee:'未指定',memo:'',done:false,doneAt:null,created:Date.now()});save();closeSheet();render();toast('商品を追加しました')}
 function readd(id){let h=data.history.find(x=>x.id===id);if(!h)return;if(data.items.some(x=>x.name.toLowerCase()===h.name.toLowerCase())&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return;let fav=confirm('定番商品にも登録しますか？');data.items.push({id:Date.now(),name:h.name,qty:1,category:h.category||'その他',assignee:'未指定',memo:'',done:false,doneAt:null,created:Date.now()});if(fav&&!data.favorites.some(x=>x.name===h.name))data.favorites.push({name:h.name,qty:1,category:h.category});save();render();toast('商品を再追加しました')}
 
@@ -501,7 +476,7 @@ function openEvent(id,occurrenceDate){
    </label>
   </div>
   <label class="field">参加メンバー<select name="member">${data.members.map(m=>`<option value="${m.id}" ${defaultMember===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
-  <label class="field">メモ<textarea name="memo">${esc(e?.memo||'')}</textarea></label>
+  <label class="field">メモ<textarea name="memo" rows="2">${esc(e?.memo||'')}</textarea></label>
   ${isRecurring?`
    <div class="scope-box">
     <strong>定期予定の反映範囲：</strong>
@@ -616,15 +591,15 @@ function settingsHTML(){
   <div class="card-head"><h2>スマホにアプリとしてインストール</h2><span class="subtle">${standalone?'アプリ起動中':'ホーム画面に追加可能'}</span></div>
   ${standalone
    ?'<div class="install-guide"><p>現在、ホーム画面のアプリとして全画面起動しています。</p></div>'
-   :`${deferredPrompt?'<div style="margin-bottom:10px"><button type="button" class="primary" style="width:100%" onclick="triggerInstall()">＋ ホーム画面にインストール</button></div>':''}
+   :`${deferredPrompt?'<div style="margin-bottom:10px"><button type="button" class="primary" style="width:100%" onclick="triggerInstall()">＋ アプリをインストール</button></div>':''}
      <div class="install-guide">
+      <p><strong>Android（Chrome）：</strong>右上のメニュー（⋮）→「アプリをインストール」をタップ</p>
       <p><strong>iPhone（Safari）：</strong>画面下の共有ボタン（□↑）→「ホーム画面に追加」をタップ</p>
-      <p><strong>Android（Chrome）：</strong>右上のメニュー（⋮）→「アプリをインストール」または「ホーム画面に追加」をタップ</p>
      </div>`
   }
  </section>
  <section class="card">
-  <div class="card-head"><h2>家族メンバー設定（${data.members.length}人）</h2><span class="subtle">名前・カラーの編集、追加削除</span></div>
+  <div class="card-head"><h2>家族メンバー設定（${data.members.length}人）</h2><span class="subtle">名前・カラーの編集</span></div>
   <form id="members-form" onsubmit="return false;">
    ${data.members.map(m=>`
     <div class="settings-row">
@@ -642,12 +617,12 @@ function settingsHTML(){
   </form>
   <div class="add-member-box">
    <input type="text" id="new-member-name" placeholder="新しいメンバー名（例：おじいちゃん）">
-   <button type="button" class="secondary" onclick="addMember()">＋ メンバーを追加</button>
+   <button type="button" class="secondary" onclick="addMember()">＋ 追加</button>
   </div>
  </section>
  <section class="card">
   <div class="card-head"><h2>データ管理</h2></div>
-  <div class="settings-row"><span>購入済み商品の自動削除</span><span class="subtle">チェックから24時間後に自動削除（履歴は保持）</span></div>
+  <div class="settings-row"><span>購入済み商品の自動削除</span><span class="subtle">24時間後に自動削除（履歴は保持）</span></div>
   <div class="settings-row"><span>サンプルデータに戻す</span><button class="secondary" onclick="resetData()">初期化</button></div>
  </section>`;
 }
