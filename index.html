@@ -13,6 +13,15 @@
 <link rel="apple-touch-icon" href="./icon.png">
 <link rel="icon" type="image/png" href="./icon.png">
 <script>
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCJ_aqUHmyqIsKxDfb67hmEEpE0Wl1t4G4",
+  authDomain: "family-hub-d5727.firebaseapp.com",
+  projectId: "family-hub-d5727",
+  storageBucket: "family-hub-d5727.firebasestorage.app",
+  messagingSenderId: "61036712520",
+  appId: "1:61036712520:web:73cf78ae9a0da8041efe7d"
+};
+
 if('serviceWorker' in navigator){
  window.addEventListener('load',()=>{
   navigator.serviceWorker.register('./sw.js').catch(err=>console.error('SW登録失敗:',err));
@@ -23,15 +32,20 @@ if('serviceWorker' in navigator){
 :root{
  --bg:#F5F1E8;--card:#DED6C9;--text:#4A4137;--muted:#756B5F;
  --papa:#A9B7A0;--mama:#CDAA9C;--child:#D8BD83;--white:#FFFCF7;
- --line:#C9BFB2;--accent:#7A6E5F;--danger:#A6564B;--shadow:0 6px 20px #4a413712;
+ --line:#C9BFB2;--accent:#7A6E5F;--danger:#A6564B;--ok:#5C8263;--shadow:0 6px 20px #4a413712;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif;overscroll-behavior-y:none;line-height:1.45;-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit} button{cursor:pointer}
 .app{max-width:1080px;margin:auto;min-height:100vh;padding-top:env(safe-area-inset-top);padding-bottom:calc(96px + env(safe-area-inset-bottom))}
-header{padding:18px 20px 10px;display:flex;align-items:center;justify-content:space-between}
+header{padding:18px 20px 10px;display:flex;align-items:center;justify-content:space-between;gap:10px}
 .brand{font-weight:800;font-size:22px;letter-spacing:.2px}.brand small{display:block;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:1px;margin-top:1px}
-.header-actions{display:flex;gap:8px}.iconbtn{border:1px solid #e6ded2;background:var(--white);border-radius:14px;padding:10px 14px;font-size:18px;box-shadow:var(--shadow)}
+.header-actions{display:flex;align-items:center;gap:8px}
+.sync-pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;padding:6px 10px;border-radius:999px;background:var(--white);border:1px solid #e2d9cb;color:var(--muted);cursor:pointer}
+.sync-dot{width:8px;height:8px;border-radius:50%;background:#B5ABA0}
+.sync-dot.online{background:var(--ok)}
+.sync-dot.syncing{background:#D89B3C}
+.iconbtn{border:1px solid #e6ded2;background:var(--white);border-radius:14px;padding:10px 14px;font-size:18px;box-shadow:var(--shadow)}
 main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-weight:800;letter-spacing:-.2px}
 .card{background:var(--white);border:1px solid #e2d9cb;border-radius:20px;padding:16px;margin-bottom:14px;box-shadow:var(--shadow)}
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
@@ -118,7 +132,10 @@ main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-wei
 <div class="app">
 <header>
  <div class="brand">Family Hub <small>家族の毎日を、ひとつに。</small></div>
- <div class="header-actions"><button class="iconbtn" onclick="showPage('settings')" aria-label="設定">⚙</button></div>
+ <div class="header-actions">
+  <button type="button" class="sync-pill" id="sync-status-btn" onclick="showPage('settings')"><span class="sync-dot" id="sync-dot"></span><span id="sync-label">端末保存</span></button>
+  <button class="iconbtn" onclick="showPage('settings')" aria-label="設定">⚙</button>
+ </div>
 </header>
 <main id="main"></main>
 </div>
@@ -128,6 +145,102 @@ main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-wei
  <button class="navitem" data-page="shopping" onclick="showPage('shopping')"><b>🛒</b>買い物リスト</button>
 </div></nav>
 <div id="overlay"></div><div id="toast" class="toast hidden"></div>
+
+<script type="module">
+import { initializeApp } from "https://gstatic.com";
+import { getFirestore, doc, setDoc, onSnapshot } from "https://gstatic.com";
+
+let db = null;
+let unsubscribeSync = null;
+let familyRoomId = localStorage.getItem('fh-room-id') || '';
+let isApplyingRemote = false;
+
+function updateSyncBadge(state, text){
+ const dot = document.getElementById('sync-dot');
+ const label = document.getElementById('sync-label');
+ if(!dot || !label) return;
+ dot.className = 'sync-dot' + (state ? ' ' + state : '');
+ label.textContent = text;
+}
+
+const hasFirebaseConfig = !!(FIREBASE_CONFIG && FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId);
+if(hasFirebaseConfig){
+ try{
+  const app = initializeApp(FIREBASE_CONFIG);
+  db = getFirestore(app);
+ }catch(e){
+  console.error('Firebase初期化エラー:', e);
+ }
+}
+
+window.connectFamilySync = function(roomId, pushLocalFirst = false){
+ const cleanId = String(roomId || '').trim();
+ if(unsubscribeSync){
+  unsubscribeSync();
+  unsubscribeSync = null;
+ }
+ if(!db || !cleanId){
+  familyRoomId = '';
+  localStorage.removeItem('fh-room-id');
+  updateSyncBadge('', hasFirebaseConfig ? '未接続' : '端末保存');
+  return;
+ }
+ familyRoomId = cleanId;
+ localStorage.setItem('fh-room-id', cleanId);
+ updateSyncBadge('syncing', '接続中...');
+
+ const ref = doc(db, 'families', cleanId);
+ if(pushLocalFirst){
+  setDoc(ref, { payload: JSON.stringify(window.getAppData()), updatedAt: Date.now() }, { merge: true }).catch(console.error);
+ }
+
+ unsubscribeSync = onSnapshot(ref, (snap) => {
+  if(snap.exists()){
+   const remote = snap.data();
+   if(remote && remote.payload){
+    try{
+     const parsed = JSON.parse(remote.payload);
+     isApplyingRemote = true;
+     window.applyRemoteData(parsed);
+     isApplyingRemote = false;
+    }catch(err){
+     isApplyingRemote = false;
+     console.error('同期データの読み込み失敗:', err);
+    }
+   }
+  }else{
+   setDoc(ref, { payload: JSON.stringify(window.getAppData()), updatedAt: Date.now() }).catch(console.error);
+  }
+  updateSyncBadge('online', `同期中: ${cleanId}`);
+ }, (err) => {
+  console.error('Firestore監視エラー:', err);
+  updateSyncBadge('', '同期エラー');
+ });
+};
+
+window.pushToCloud = function(appData){
+ if(!db || !familyRoomId || isApplyingRemote) return;
+ updateSyncBadge('syncing', '保存中...');
+ const ref = doc(db, 'families', familyRoomId);
+ setDoc(ref, { payload: JSON.stringify(appData), updatedAt: Date.now() })
+  .then(() => updateSyncBadge('online', `同期中: ${familyRoomId}`))
+  .catch((err) => {
+   console.error('クラウド保存エラー:', err);
+   updateSyncBadge('', '保存エラー');
+  });
+};
+
+window.getSyncState = function(){
+ return { hasFirebaseConfig, familyRoomId };
+};
+
+if(db && familyRoomId){
+ window.connectFamilySync(familyRoomId, false);
+}else{
+ updateSyncBadge('', hasFirebaseConfig ? '未接続' : '端末保存');
+}
+</script>
+
 <script>
 let deferredPrompt=null;
 window.addEventListener('beforeinstallprompt',e=>{
@@ -208,8 +321,19 @@ function normalizeData(){
   if(x.assignee!=='未指定'&&!validIds.has(x.assignee))x.assignee='未指定';
   if(x.done&&!x.doneAt)x.doneAt=x.created||Date.now();
  });
+ if(!Array.isArray(data.history))data.history=[];
+ if(!Array.isArray(data.favorites))data.favorites=[];
 }
 normalizeData();
+
+window.getAppData=()=>data;
+window.applyRemoteData=(remoteData)=>{
+ if(!remoteData||typeof remoteData!=='object')return;
+ data=remoteData;
+ normalizeData();
+ localStorage.setItem('fh-data',JSON.stringify(data));
+ render();
+};
 
 function purgeExpiredItems(){
  if(!Array.isArray(data.items))return false;
@@ -230,7 +354,10 @@ const cats=['食品・食材','飲料','日用品','ベビー・子ども用品'
 function findMember(id){return data.members.find(m=>m.id===id)}
 function memberName(id){const m=findMember(id);return m?m.name:(id||'未指定')}
 function memberColor(id){const m=findMember(id);return m?m.color:'#DED6C9'}
-function save(){localStorage.setItem('fh-data',JSON.stringify(data))}
+function save(){
+ localStorage.setItem('fh-data',JSON.stringify(data));
+ if(window.pushToCloud)window.pushToCloud(data);
+}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function toast(t){let e=document.getElementById('toast');e.textContent=t;e.classList.remove('hidden');setTimeout(()=>e.classList.add('hidden'),2400)}
 function showPage(p){
@@ -557,10 +684,51 @@ function deleteEvent(id,occurrenceDate,form){
  save();closeSheet();render();
 }
 
+function handleConnectSync(){
+ const inp=document.getElementById('family-room-input');
+ const roomId=inp?inp.value.trim():'';
+ if(!roomId){
+  toast('家族ID（合言葉）を入力してください');
+  if(inp)inp.focus();
+  return;
+ }
+ if(window.connectFamilySync){
+  window.connectFamilySync(roomId,false);
+  render();
+  toast(`家族ID「${roomId}」で同期を開始しました`);
+ }
+}
+function handleDisconnectSync(){
+ if(!confirm('クラウド同期を解除しますか？（端末内のデータはそのまま残ります）'))return;
+ if(window.connectFamilySync){
+  window.connectFamilySync('',false);
+  render();
+  toast('クラウド同期を解除しました');
+ }
+}
+
 function settingsHTML(){
  const canDelete=data.members.length>1;
  const standalone=isStandalone();
+ const sync=window.getSyncState?window.getSyncState():{hasFirebaseConfig:false,familyRoomId:''};
  return `<h1 class="page-title">設定</h1>
+ <section class="card">
+  <div class="card-head"><h2>家族間のリアルタイム同期（Firebase）</h2><span class="subtle">${sync.familyRoomId?'接続中':'未接続'}</span></div>
+  ${!sync.hasFirebaseConfig
+   ?`<div class="install-guide">
+      <p><strong>Firebase未設定：</strong>現在は端末内のみに保存されています。</p>
+      <p>複数スマホで同期するには、Firebaseコンソールで取得した <code>FIREBASE_CONFIG</code> を <code>index.html</code> に貼り付けてください。</p>
+     </div>`
+   :`<div class="install-guide" style="margin-bottom:10px">
+      <p>家族全員のスマホで<strong>同じ「家族ID（合言葉）」</strong>を入力すると、予定や買い物リストがリアルタイムに同期されます。</p>
+     </div>
+     <div class="add-member-box" style="margin-top:0;padding-top:0;border-top:0">
+      <input type="text" id="family-room-input" value="${esc(sync.familyRoomId)}" placeholder="家族ID（例：tanaka-family-2026）">
+      <button type="button" class="primary" onclick="handleConnectSync()">${sync.familyRoomId?'IDを変更':'同期を開始'}</button>
+      ${sync.familyRoomId?`<button type="button" class="secondary" onclick="handleDisconnectSync()">解除</button>`:''}
+     </div>`
+  }
+ </section>
  <section class="card">
   <div class="card-head"><h2>スマホにアプリとしてインストール</h2><span class="subtle">${standalone?'アプリ起動中':'PWA対応'}</span></div>
   ${standalone
@@ -645,7 +813,15 @@ function removeMember(id){
 function resetData(){
  if(!confirm('すべてのデータを初期状態に戻しますか？'))return;
  localStorage.removeItem('fh-data');
- location.reload();
+ if(window.connectFamilySync&&localStorage.getItem('fh-room-id')){
+  data=JSON.parse(JSON.stringify(seed));
+  normalizeData();
+  save();
+  render();
+  toast('初期データにリセットしました');
+ }else{
+  location.reload();
+ }
 }
 
 setInterval(()=>{if(purgeExpiredItems())render()},60*1000);
