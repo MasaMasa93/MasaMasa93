@@ -15,7 +15,7 @@
 <script>
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCJ_aqUHmyqIsKxDfb67hmEEpE0Wl1t4G4",
-  authDomain: "family-hub-d5727.firebaseapp.com",
+  authDomain: "firebaseapp.com",
   projectId: "family-hub-d5727",
   storageBucket: "family-hub-d5727.firebasestorage.app",
   messagingSenderId: "61036712520",
@@ -133,7 +133,7 @@ main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-wei
 <header>
  <div class="brand">Family Hub <small>家族の毎日を、ひとつに。</small></div>
  <div class="header-actions">
-  <button type="button" class="sync-pill" id="sync-status-btn" onclick="showPage('settings')"><span class="sync-dot" id="sync-dot"></span><span id="sync-label">端末保存</span></button>
+  <button type="button" class="sync-pill" id="sync-status-btn" onclick="showPage('settings')"><span class="sync-dot" id="sync-dot"></span><span id="sync-label">未接続</span></button>
   <button class="iconbtn" onclick="showPage('settings')" aria-label="設定">⚙</button>
  </div>
 </header>
@@ -231,14 +231,15 @@ window.pushToCloud = function(appData){
 };
 
 window.getSyncState = function(){
- return { hasFirebaseConfig, familyRoomId };
+ return { hasFirebaseConfig: !!db, familyRoomId };
 };
 
 if(db && familyRoomId){
  window.connectFamilySync(familyRoomId, false);
 }else{
- updateSyncBadge('', hasFirebaseConfig ? '未接続' : '端末保存');
+ updateSyncBadge('', db ? '未接続' : '端末保存');
 }
+if(typeof render === 'function') render();
 </script>
 
 <script>
@@ -716,8 +717,7 @@ function settingsHTML(){
   <div class="card-head"><h2>家族間のリアルタイム同期（Firebase）</h2><span class="subtle">${sync.familyRoomId?'接続中':'未接続'}</span></div>
   ${!sync.hasFirebaseConfig
    ?`<div class="install-guide">
-      <p><strong>Firebase未設定：</strong>現在は端末内のみに保存されています。</p>
-      <p>複数スマホで同期するには、Firebaseコンソールで取得した <code>FIREBASE_CONFIG</code> を <code>index.html</code> に貼り付けてください。</p>
+      <p><strong>Firebase読み込み中または未設定：</strong>少し待ってから画面を開き直すか、通信環境を確認してください。</p>
      </div>`
    :`<div class="install-guide" style="margin-bottom:10px">
       <p>家族全員のスマホで<strong>同じ「家族ID（合言葉）」</strong>を入力すると、予定や買い物リストがリアルタイムに同期されます。</p>
