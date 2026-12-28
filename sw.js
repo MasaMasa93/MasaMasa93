@@ -1,8 +1,8 @@
-const CACHE_NAME = 'family-hub-cache-v1';
+const CACHE_NAME = 'family-hub-cache-v3';
 const ASSETS = [
-  './',
-  './index.html',
-  './manifest.json'
+  '/MasaMasa93/',
+  '/MasaMasa93/index.html',
+  '/MasaMasa93/manifest.json'
 ];
 
 self.addEventListener('install', (event) => {
