@@ -404,7 +404,15 @@ function compareEventTime(a,b){
  if(a.allDay)return 0;
  return String(a.start||'').localeCompare(String(b.start||''));
 }
-function occursOnDate(e,targetStr){
+const MAX_SPAN=366;
+function addDays(dateStr,n){const d=parseISO(dateStr);d.setDate(d.getDate()+n);return iso(d)}
+function daysBetween(from,to){return Math.round((parseISO(to)-parseISO(from))/DAY_MS)}
+// 終日予定が開始日から何日続くか（1日だけなら0）
+function spanDays(e){
+ if(!e.allDay||!e.endDate||e.endDate<=e.date)return 0;
+ return Math.min(daysBetween(e.date,e.endDate),MAX_SPAN);
+}
+function startsOnDate(e,targetStr){
  if(e.exDates&&e.exDates.includes(targetStr))return false;
  if(targetStr<e.date)return false;
  if(e.repeatUntil&&targetStr>e.repeatUntil)return false;
@@ -422,10 +430,20 @@ function occursOnDate(e,targetStr){
  }
  return false;
 }
+// 指定日にかかっている回の開始日を返す（なければnull）
+function occurrenceStart(e,targetStr){
+ const span=spanDays(e);
+ for(let i=0;i<=span;i++){
+  const start=addDays(targetStr,-i);
+  if(startsOnDate(e,start))return start;
+ }
+ return null;
+}
 function eventsForDate(dateStr){
  return data.events
-  .filter(e=>(memberFilter==='all'||e.member===memberFilter)&&occursOnDate(e,dateStr))
-  .map(e=>({...e,occurrenceDate:dateStr}))
+  .filter(e=>memberFilter==='all'||e.member===memberFilter)
+  .map(e=>({...e,occurrenceDate:occurrenceStart(e,dateStr)}))
+  .filter(e=>e.occurrenceDate)
   .sort(compareEventTime);
 }
 function formatDateJP(dateStr){
@@ -446,10 +464,13 @@ function miniCalendar(){
  for(let i=0;i<35;i++){let d=new Date(start);d.setDate(start.getDate()+i);days.push(d)}
  return `<div class="calendar-toolbar"><strong>${y}年 ${m+1}月</strong><div class="arrows"><button onclick="changeMonth(-1)">‹</button><button onclick="changeMonth(1)">›</button></div></div><div class="calendar">${['日','月','火','水','木','金','土'].map(x=>`<div class="dayname">${x}</div>`).join('')}${days.map(d=>{let ds=iso(d),ev=eventsForDate(ds);return `<div class="day ${d.getMonth()!==m?'other':''} ${ds===iso(today)?'today':''}" onclick="selectedDate='${ds}';showPage('calendar')"><div class="daynum">${d.getDate()}</div>${ev.slice(0,2).map(e=>`<span class="event-dot" style="background:${memberColor(e.member)}">${esc(e.title)}</span>`).join('')}${ev.length>2?`<span class="more-count">+${ev.length-2}</span>`:''}</div>`}).join('')}</div>`;
 }
+function shortDate(dateStr){const d=parseISO(dateStr);return `${d.getMonth()+1}/${d.getDate()}`}
 function eventRow(e){
  const occ=e.occurrenceDate||e.date;
+ const span=spanDays(e);
+ const range=span?`<span class="subtle" style="display:block">${shortDate(occ)}〜${shortDate(addDays(occ,span))}</span>`:'';
  const repMark=(e.repeat&&e.repeat!=='none')?'<span class="repeat-badge" title="定期予定">↻</span>':'';
- return `<div class="event-row" onclick="openEvent(${e.id},'${occ}')"><span class="event-time">${e.allDay?'終日':esc(e.start)}</span><span class="event-name">${esc(e.title)}${repMark}</span><span class="member-tag" style="background:${memberColor(e.member)}">${esc(memberName(e.member))}</span></div>`;
+ return `<div class="event-row" onclick="openEvent(${e.id},'${occ}')"><span class="event-time">${e.allDay?'終日':esc(e.start)}</span><span class="event-name">${esc(e.title)}${repMark}${range}</span><span class="member-tag" style="background:${memberColor(e.member)}">${esc(memberName(e.member))}</span></div>`;
 }
 function itemRow(x){
  const assigneeLabel=x.assignee&&x.assignee!=='未指定'?memberName(x.assignee):'未指定';
@@ -551,6 +572,18 @@ function toggleAllDayInputs(cb){
  const disabled=cb.checked;
  form.querySelector('[name="start"]').disabled=disabled;
  form.querySelector('[name="end"]').disabled=disabled;
+ form.querySelector('.end-date-wrap').classList.toggle('hidden',!disabled);
+ form.querySelector('.date-label').textContent=disabled?'開始日':'日付';
+}
+function syncEndDate(input){
+ const form=input.closest('form');
+ const end=form.querySelector('[name="endDate"]');
+ const prev=input.dataset.prev;
+ if(!input.value)return;
+ // 開始日を動かしたら、日数を保ったまま終了日も動かす
+ end.value=(prev&&end.value>=prev)?addDays(input.value,daysBetween(prev,end.value)):input.value;
+ end.min=input.value;
+ input.dataset.prev=input.value;
 }
 function toggleRepeatUI(sel){
  const form=sel.closest('form');
@@ -571,8 +604,9 @@ function openEvent(id,occurrenceDate){
  const defaultMember=e?.member||(memberFilter!=='all'?memberFilter:data.members[0]?.id)||'papa';
  openSheet(`<h2>${e?'予定を編集':'予定を追加'}</h2><form onsubmit="return false;">
   <label class="field">予定タイトル<input name="title" required value="${esc(e?.title||'')}" placeholder="例：スイミング教室"></label>
-  <label class="field">日付<input name="date" type="date" required value="${targetDate}"></label>
+  <label class="field"><span class="date-label">${isAllDay?'開始日':'日付'}</span><input name="date" type="date" required value="${targetDate}" data-prev="${targetDate}" onchange="syncEndDate(this)"></label>
   <label class="check-row"><input type="checkbox" name="allDay" ${isAllDay?'checked':''} onchange="toggleAllDayInputs(this)"> 終日の予定にする</label>
+  <label class="field end-date-wrap ${isAllDay?'':'hidden'}">終了日<input name="endDate" type="date" min="${targetDate}" value="${addDays(targetDate,e?spanDays(e):0)}"></label>
   <div class="two-col">
    <label class="field">開始時刻<input name="start" type="time" value="${e?.start||'09:00'}" ${isAllDay?'disabled':''}></label>
    <label class="field">終了時刻<input name="end" type="time" value="${e?.end||'10:00'}" ${isAllDay?'disabled':''}></label>
@@ -595,7 +629,7 @@ function openEvent(id,occurrenceDate){
   ${isRecurring?`
    <div class="scope-box">
     <strong>定期予定の反映範囲：</strong>
-    <label><input type="radio" name="editScope" value="single" checked> この日（${targetDate}）の予定だけ</label>
+    <label><input type="radio" name="editScope" value="single" checked> この回（${targetDate}開始）の予定だけ</label>
     <label><input type="radio" name="editScope" value="all"> すべての繰り返し予定（開始日：${e.date}〜）</label>
    </div>
    <div class="cancel-notice hidden">
@@ -621,6 +655,7 @@ function saveEvent(form,id,occurrenceDate){
   const repeatUntil=repeat==='none'?'':String(f.get('repeatUntil')||'');
   const member=String(f.get('member')||data.members[0]?.id||'papa');
   const memo=String(f.get('memo')||'');
+  const endDate=allDay?String(f.get('endDate')||date):date;
   if(!title||!date){toast('予定タイトルと日付を入力してください');return false}
   if(!allDay&&end<=start){toast('終了時刻は開始時刻より後にしてください');return false}
   if(repeatUntil&&repeatUntil<date){toast('繰り返し終了日は予定の日付以降にしてください');return false}
@@ -630,12 +665,24 @@ function saveEvent(form,id,occurrenceDate){
   const scopeInput=form.querySelector('input[name="editScope"]:checked');
   const scope=scopeInput?scopeInput.value:'all';
 
+  if(endDate<date){toast('終了日は開始日以降にしてください');return false}
+  const span=daysBetween(date,endDate);
+  if(span>MAX_SPAN){toast('期間は1年以内にしてください');return false}
+  // 繰り返し予定は、次の回と重ならない日数まで
+  const maxSpan={daily:0,weekly:6,monthly:27}[repeat];
+  const savesSeries=!(wasRecurring&&scope==='single');
+  if(savesSeries&&maxSpan!==undefined&&span>maxSpan){
+   toast(repeat==='daily'?'毎日の繰り返しは複数日にできません':`この繰り返しは${maxSpan+1}日間までにしてください`);
+   return false;
+  }
+
   if(wasRecurring&&repeat==='none'){
    data.events=data.events.filter(x=>x.id!==id&&x.parentId!==id);
    data.events.push({
     id:id||Date.now(),
     title,
     date,
+    endDate,
     start,
     end,
     member,
@@ -654,13 +701,14 @@ function saveEvent(form,id,occurrenceDate){
   if(wasRecurring&&scope==='single'){
    existing.exDates=existing.exDates||[];
    if(!existing.exDates.includes(occurrenceDate))existing.exDates.push(occurrenceDate);
-   data.events.push({id:Date.now(),parentId:id,title,date,start,end,member,memo,allDay,repeat:'none',repeatUntil:'',exDates:[]});
+   data.events.push({id:Date.now(),parentId:id,title,date,endDate,start,end,member,memo,allDay,repeat:'none',repeatUntil:'',exDates:[]});
   }else{
    const baseDate=(wasRecurring&&date===occurrenceDate)?existing.date:date;
    const obj={
     id:id||Date.now(),
     title,
     date:baseDate,
+    endDate:addDays(baseDate,span),
     start,
     end,
     member,
