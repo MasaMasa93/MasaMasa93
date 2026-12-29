@@ -265,6 +265,17 @@ function isStandalone(){
  return window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
 }
 
+function isIOS(){
+ return /iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+}
+function iosInstallSteps(){
+ return `<p><strong>iPhoneでアプリとして使う手順</strong></p>
+  <p>1. このページを<strong>Safari</strong>で開く</p>
+  <p>2. 共有ボタン（□↑）→「ホーム画面に追加」</p>
+  <p>3. <strong>「Webアプリとして開く」をオン</strong>にして「追加」（この項目がない場合はそのまま「追加」）</p>
+  <p>4. ホーム画面のアイコンから開き、⚙設定で同じ家族IDを入力</p>`;
+}
+
 const today=new Date();
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const parseISO=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
@@ -425,7 +436,7 @@ function formatDateJP(dateStr){
 function homeHTML(){
  const todays=eventsForDate(iso(today));
  const preview=data.items.filter(x=>!x.done).sort((a,b)=>b.created-a.created).slice(0,5);
- return `<h1 class="page-title">おかえりなさい</h1>${filterBarHTML()}
+ return `<h1 class="page-title">おかえりなさい</h1>${isIOS()&&!isStandalone()?`<section class="card"><div class="install-guide">${iosInstallSteps()}</div></section>`:''}${filterBarHTML()}
  <div class="grid-home"><section class="card"><div class="card-head"><h2>今月のカレンダー</h2><button class="pill" onclick="showPage('calendar')">開く →</button></div>${miniCalendar()}</section>
  <section class="card"><div class="card-head"><h2>今日の予定${memberFilter!=='all'?`（${esc(memberName(memberFilter))}）`:''}</h2><span class="subtle">${todays.length}件</span></div>${todays.length?`<div class="event-list">${todays.slice(0,5).map(eventRow).join('')}</div>`:'<div class="empty">該当する予定はありません</div>'}<button class="secondary" style="width:100%;margin-top:12px" onclick="showPage('calendar')">カレンダーを見る</button></section></div>
  ${preview.length?`<section class="card"><div class="card-head"><h2>買い物リスト</h2><button class="pill" onclick="showPage('shopping')">すべて見る →</button></div><div class="shopping-list">${preview.map(itemRow).join('')}</div></section>`:''}`;
@@ -738,7 +749,7 @@ function settingsHTML(){
    :`${deferredPrompt?'<div style="margin-bottom:10px"><button type="button" class="primary" style="width:100%" onclick="triggerInstall()">＋ アプリをインストール</button></div>':''}
      <div class="install-guide">
       <p><strong>Android（Chrome）：</strong>右上のメニュー（⋮）→「ホーム画面に追加」→「インストール」をタップ</p>
-      <p><strong>iPhone（Safari）：</strong>画面下の共有ボタン（□↑）→「ホーム画面に追加」をタップ</p>
+      ${iosInstallSteps()}
      </div>`
   }
  </section>
