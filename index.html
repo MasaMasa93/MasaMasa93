@@ -105,6 +105,8 @@ main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-wei
 .sheet h2{margin:0 0 16px;font-size:20px;font-weight:800}.field{display:flex;flex-direction:column;gap:6px;margin:13px 0;font-size:13px;font-weight:700;color:var(--muted)}
 .field input,.field select,.field textarea{border:1px solid var(--line);background:#FFFEFC;border-radius:12px;padding:12px;color:var(--text);font-size:16px;font-weight:500}
 .field input:disabled{opacity:.45;background:#F2EDE4;cursor:not-allowed}
+.time-row{display:flex;gap:8px}.time-row select{flex:1;min-width:0}
+.field select:disabled{opacity:.45;background:#F2EDE4}
 .check-row{display:flex;align-items:center;gap:10px;margin:12px 0;font-size:15px;font-weight:600;color:var(--text);cursor:pointer}
 .check-row input[type=checkbox]{width:20px;height:20px;accent-color:#665C50}
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -567,11 +569,24 @@ function favoritesSheet(){openSheet(`<h2>定番商品から追加</h2><div class
 function addFavorite(i){let f=data.favorites[i];if(data.items.some(x=>x.name.toLowerCase()===f.name.toLowerCase())&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return;data.items.push({id:Date.now(),name:f.name,qty:f.qty||1,category:f.category||'その他',assignee:'未指定',memo:'',done:false,doneAt:null,created:Date.now()});save();closeSheet();render();toast('商品を追加しました')}
 function readd(id){let h=data.history.find(x=>x.id===id);if(!h)return;if(data.items.some(x=>x.name.toLowerCase()===h.name.toLowerCase())&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return;let fav=confirm('定番商品にも登録しますか？');data.items.push({id:Date.now(),name:h.name,qty:1,category:h.category||'その他',assignee:'未指定',memo:'',done:false,doneAt:null,created:Date.now()});if(fav&&!data.favorites.some(x=>x.name===h.name))data.favorites.push({name:h.name,qty:1,category:h.category});save();render();toast('商品を再追加しました')}
 
+// 端末の時計ダイアログを使わず、「時」「分」を一覧から選ぶ
+function timeFieldHTML(name,label,value,disabled){
+ const [h,m]=value.split(':');
+ const two=n=>String(n).padStart(2,'0');
+ const hours=Array.from({length:24},(_,i)=>two(i));
+ const mins=Array.from({length:12},(_,i)=>two(i*5));
+ if(!mins.includes(m)){mins.push(m);mins.sort()} // 登録済みの半端な分も保持
+ const select=(part,list,current,unit)=>`<select class="time-select" data-part="${part}" aria-label="${label}（${unit}）" onchange="updateTime(this)" ${disabled?'disabled':''}>${list.map(v=>`<option value="${v}" ${v===current?'selected':''}>${v}${unit}</option>`).join('')}</select>`;
+ return `<div class="field time-field"><span>${label}</span><input type="hidden" name="${name}" value="${value}"><div class="time-row">${select('h',hours,h,'時')}${select('m',mins,m,'分')}</div></div>`;
+}
+function updateTime(sel){
+ const box=sel.closest('.time-field');
+ box.querySelector('input').value=box.querySelector('[data-part="h"]').value+':'+box.querySelector('[data-part="m"]').value;
+}
 function toggleAllDayInputs(cb){
  const form=cb.closest('form');
  const disabled=cb.checked;
- form.querySelector('[name="start"]').disabled=disabled;
- form.querySelector('[name="end"]').disabled=disabled;
+ form.querySelectorAll('.time-select').forEach(el=>el.disabled=disabled);
  form.querySelector('.end-date-wrap').classList.toggle('hidden',!disabled);
  form.querySelector('.date-label').textContent=disabled?'開始日':'日付';
 }
@@ -608,8 +623,8 @@ function openEvent(id,occurrenceDate){
   <label class="check-row"><input type="checkbox" name="allDay" ${isAllDay?'checked':''} onchange="toggleAllDayInputs(this)"> 終日の予定にする</label>
   <label class="field end-date-wrap ${isAllDay?'':'hidden'}">終了日<input name="endDate" type="date" min="${targetDate}" value="${addDays(targetDate,e?spanDays(e):0)}"></label>
   <div class="two-col">
-   <label class="field">開始時刻<input name="start" type="time" value="${e?.start||'09:00'}" ${isAllDay?'disabled':''}></label>
-   <label class="field">終了時刻<input name="end" type="time" value="${e?.end||'10:00'}" ${isAllDay?'disabled':''}></label>
+   ${timeFieldHTML('start','開始時刻',e?.start||'09:00',isAllDay)}
+   ${timeFieldHTML('end','終了時刻',e?.end||'10:00',isAllDay)}
   </div>
   <div class="two-col">
    <label class="field">繰り返し
@@ -885,15 +900,6 @@ function resetData(){
  }
 }
 
-// Android：時刻・日付欄の文字部分をタップしても選択画面が出ない場合があるため、明示的に開く
-if(/Android/i.test(navigator.userAgent)){
- document.addEventListener('click',e=>{
-  const input=e.target;
-  if(!(input instanceof HTMLInputElement)||(input.type!=='time'&&input.type!=='date'))return;
-  if(input.disabled||typeof input.showPicker!=='function')return;
-  try{input.showPicker()}catch(err){console.warn('showPicker:',err)}
- });
-}
 setInterval(()=>{if(purgeExpiredItems())render()},60*1000);
 render();
 </script>
