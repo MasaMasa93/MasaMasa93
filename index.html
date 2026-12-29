@@ -54,7 +54,7 @@ main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-wei
 .primary{background:var(--text);color:#FFFCF7;border:0;border-radius:13px;padding:11px 16px;font-weight:700;font-size:14px}
 .secondary{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 13px;font-weight:600;font-size:13px}
 .danger-btn{background:transparent;border:1px solid #d8b8b2;color:var(--danger);border-radius:10px;padding:8px 11px;font-size:13px;font-weight:600}
-.grid-home{display:grid;grid-template-columns:1.2fr .8fr;gap:14px}
+.grid-home{display:grid;grid-template-columns:.8fr 1.2fr;gap:14px}
 .member-filter{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 .filter-chip{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);background:var(--white);color:var(--muted);border-radius:999px;padding:7px 13px;font-size:13px;font-weight:600;transition:all .15s}
 .filter-chip.active{border-color:var(--text);background:#EBE1D1;color:var(--text);font-weight:800}
@@ -107,6 +107,7 @@ main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-wei
 .field input:disabled{opacity:.45;background:#F2EDE4;cursor:not-allowed}
 .time-row{display:flex;gap:8px}.time-row select{flex:1;min-width:0}
 .field select:disabled{opacity:.45;background:#F2EDE4}
+.quick-add{display:flex;gap:8px;margin-bottom:10px}.quick-add input{flex:1;min-width:0;border:1px solid var(--line);background:#FFFEFC;border-radius:12px;padding:12px;font-size:16px}
 .check-row{display:flex;align-items:center;gap:10px;margin:12px 0;font-size:15px;font-weight:600;color:var(--text);cursor:pointer}
 .check-row input[type=checkbox]{width:20px;height:20px;accent-color:#665C50}
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -152,12 +153,14 @@ main{padding:6px 16px 24px}.page-title{font-size:24px;margin:4px 0 14px;font-wei
 const host = ['www', 'gstatic', 'com'].join('.');
 const SDK_BASE = `https://${host}/firebasejs/10.14.1`;
 const { initializeApp } = await import(`${SDK_BASE}/firebase-app.js`);
-const { getFirestore, doc, setDoc, onSnapshot } = await import(`${SDK_BASE}/firebase-firestore.js`);
+const { getFirestore, doc, onSnapshot, runTransaction, getDocFromServer } = await import(`${SDK_BASE}/firebase-firestore.js`);
 
 let db = null;
 let unsubscribeSync = null;
 let familyRoomId = localStorage.getItem('fh-room-id') || '';
-let isApplyingRemote = false;
+let flushing = false;
+let flushAgain = false;
+let lastRemoteAt = 0;
 
 function updateSyncBadge(state, text){
  const dot = document.getElementById('sync-dot');
@@ -177,61 +180,109 @@ if(hasFirebaseConfig){
  }
 }
 
-window.connectFamilySync = function(roomId, pushLocalFirst = false){
- const cleanId = String(roomId || '').trim();
- if(unsubscribeSync){
-  unsubscribeSync();
-  unsubscribeSync = null;
- }
- if(!db || !cleanId){
-  familyRoomId = '';
-  localStorage.removeItem('fh-room-id');
-  updateSyncBadge('', db ? '未接続' : '端末保存');
-  return;
- }
- familyRoomId = cleanId;
- localStorage.setItem('fh-room-id', cleanId);
+const roomRef = (id) => doc(db, 'families', id);
+const online = () => updateSyncBadge('online', `同期中: ${familyRoomId}`);
+
+function stopSync(){
+ if(unsubscribeSync){ unsubscribeSync(); unsubscribeSync = null; }
+}
+
+function startSync(){
+ stopSync();
+ lastRemoteAt = 0;
  updateSyncBadge('syncing', '接続中...');
-
- const ref = doc(db, 'families', cleanId);
- if(pushLocalFirst){
-  setDoc(ref, { payload: JSON.stringify(window.getAppData()), updatedAt: Date.now() }, { merge: true }).catch(console.error);
- }
-
- unsubscribeSync = onSnapshot(ref, (snap) => {
-  if(snap.exists()){
-   const remote = snap.data();
-   if(remote && remote.payload){
-    try{
-     const parsed = JSON.parse(remote.payload);
-     isApplyingRemote = true;
-     window.applyRemoteData(parsed);
-     isApplyingRemote = false;
-    }catch(err){
-     isApplyingRemote = false;
-     console.error('同期データの読み込み失敗:', err);
-    }
-   }
-  }else{
-   setDoc(ref, { payload: JSON.stringify(window.getAppData()), updatedAt: Date.now() }).catch(console.error);
+ const room = familyRoomId;
+ unsubscribeSync = onSnapshot(roomRef(room), (snap) => {
+  if(room !== familyRoomId) return;
+  if(!snap.exists()){
+   // 端末内キャッシュだけの「存在しない」は信用しない
+   if(!snap.metadata?.fromCache) window.pushToCloud();
+   return;
   }
-  updateSyncBadge('online', `同期中: ${cleanId}`);
+  const remote = snap.data();
+  try{
+   lastRemoteAt = remote.updatedAt || 0;
+   window.applyRemoteData(JSON.parse(remote.payload));
+   online();
+   window.pushToCloud();
+  }catch(err){
+   console.error('同期データの読み込み失敗:', err);
+   updateSyncBadge('', '同期エラー');
+  }
  }, (err) => {
   console.error('Firestore監視エラー:', err);
   updateSyncBadge('', '同期エラー');
  });
+}
+
+// 未送信の変更だけを、クラウドの最新データに重ねて保存する
+window.pushToCloud = async function(){
+ if(!db || !familyRoomId) return;
+ if(flushing){ flushAgain = true; return; }
+ if(!window.hasPendingChanges()) return;
+ flushing = true;
+ const room = familyRoomId;
+ const sent = window.cloneData(window.getAppData());
+ const base = window.getBaseData();
+ const stamp = Date.now();
+ let ok = false;
+ updateSyncBadge('syncing', '保存中...');
+ try{
+  const merged = await runTransaction(db, async (tx) => {
+   const snap = await tx.get(roomRef(room));
+   const result = snap.exists() ? window.mergeData(base, sent, JSON.parse(snap.data().payload)) : sent;
+   tx.set(roomRef(room), { payload: JSON.stringify(result), updatedAt: stamp });
+   return result;
+  });
+  ok = true;
+  if(room === familyRoomId){
+   if(lastRemoteAt <= stamp) window.applySaved(sent, merged);
+   online();
+  }
+ }catch(err){
+  console.error('クラウド保存エラー:', err);
+  updateSyncBadge('', '未送信あり');
+ }
+ flushing = false;
+ if(ok && (flushAgain || window.hasPendingChanges())){ flushAgain = false; window.pushToCloud(); }
 };
 
-window.pushToCloud = function(appData){
- if(!db || !familyRoomId || isApplyingRemote) return;
- updateSyncBadge('syncing', '保存中...');
- const ref = doc(db, 'families', familyRoomId);
- setDoc(ref, { payload: JSON.stringify(appData), updatedAt: Date.now() })
-  .then(() => updateSyncBadge('online', `同期中: ${familyRoomId}`))
-  .catch((err) => {
-   console.error('クラウド保存エラー:', err);
-   updateSyncBadge('', '保存エラー');
-  });
+// mode: 'join'（参加する） / 'create'（新しく作る）
+window.connectFamilySync = async function(roomId, mode){
+ const cleanId = String(roomId || '').trim();
+ if(!db) return { ok:false, message:'接続の準備ができていません' };
+ if(!cleanId || cleanId.includes('/')) return { ok:false, message:'家族IDに「/」は使えません' };
+ try{
+  const snap = await getDocFromServer(roomRef(cleanId));
+  if(mode === 'join'){
+   if(!snap.exists()) return { ok:false, message:`「${cleanId}」は見つかりません。入力内容を確認してください` };
+   stopSync();
+   window.joinRoomData(JSON.parse(snap.data().payload));
+  }else{
+   if(snap.exists()) return { ok:false, message:'そのIDはすでに使われています。参加する場合は「参加する」を押してください' };
+   stopSync();
+   await runTransaction(db, async (tx) => {
+    if((await tx.get(roomRef(cleanId))).exists()) throw new Error('exists');
+    tx.set(roomRef(cleanId), { payload: JSON.stringify(window.getAppData()), updatedAt: Date.now() });
+   });
+   window.setBaseData(window.getAppData());
+  }
+ }catch(err){
+  console.error('接続エラー:', err);
+  if(familyRoomId) startSync();
+  return { ok:false, message:'接続できませんでした。通信環境を確認してください' };
+ }
+ familyRoomId = cleanId;
+ localStorage.setItem('fh-room-id', cleanId);
+ startSync();
+ return { ok:true };
+};
+
+window.disconnectFamilySync = function(){
+ stopSync();
+ familyRoomId = '';
+ localStorage.removeItem('fh-room-id');
+ updateSyncBadge('', '未接続');
 };
 
 window.getSyncState = function(){
@@ -239,10 +290,14 @@ window.getSyncState = function(){
 };
 
 if(db && familyRoomId){
- window.connectFamilySync(familyRoomId, false);
+ startSync();
+ // 送れなかった変更を再送する
+ window.addEventListener('online', () => window.pushToCloud());
 }else{
  updateSyncBadge('', db ? '未接続' : '端末保存');
 }
+setInterval(() => window.pushToCloud(), 15000);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) window.pushToCloud(); });
 if(typeof render === 'function') render();
 </script>
 
@@ -310,7 +365,9 @@ const seed={
 let data;
 try{data=JSON.parse(localStorage.getItem('fh-data'))||seed}catch(e){data=seed}
 
-function normalizeData(){
+function normalizeData(data){
+ if(!Array.isArray(data.events))data.events=[];
+ if(!Array.isArray(data.items))data.items=[];
  if(!Array.isArray(data.members)){
   const oldObj=data.members||{papa:'パパ',mama:'ママ',child:'子供'};
   data.members=DEFAULT_MEMBERS.map(def=>({
@@ -340,15 +397,85 @@ function normalizeData(){
  if(!Array.isArray(data.history))data.history=[];
  if(!Array.isArray(data.favorites))data.favorites=[];
 }
-normalizeData();
+const clone=v=>JSON.parse(JSON.stringify(v));
+data=clone(data);
+normalizeData(data);
 
-window.getAppData=()=>data;
-window.applyRemoteData=(remoteData)=>{
- if(!remoteData||typeof remoteData!=='object')return;
- data=remoteData;
- normalizeData();
+// baseData：クラウドと一致していた最後の状態。data との差が「未送信の変更」
+let baseData;
+try{baseData=JSON.parse(localStorage.getItem('fh-base'))}catch(e){}
+if(!baseData)baseData=clone(data);
+normalizeData(baseData);
+
+const KEYS={members:x=>x.id,events:x=>x.id,items:x=>x.id,history:x=>x.id,favorites:x=>String(x.name).toLowerCase()};
+const stable=v=>JSON.stringify(v,(k,o)=>o&&typeof o==='object'&&!Array.isArray(o)?Object.fromEntries(Object.entries(o).sort()):o);
+const same=(a,b)=>stable(a)===stable(b);
+// base から local への変更を remote に重ねる
+function mergeData(base,local,remote){
+ const b=clone(base),l=clone(local),out=clone(remote);
+ [b,l,out].forEach(normalizeData);
+ for(const [name,key] of Object.entries(KEYS)){
+  const before=new Map(b[name].map(x=>[key(x),x]));
+  const mine=new Map(l[name].map(x=>[key(x),x]));
+  const result=new Map(out[name].map(x=>[key(x),x]));
+  for(const k of before.keys())if(!mine.has(k))result.delete(k);
+  for(const [k,x] of mine){
+   const old=before.get(k),theirs=result.get(k);
+   if(old&&same(old,x))continue;
+   if(!old||!theirs){result.set(k,x);continue}
+   // 両方にある場合は、自分が変えた項目だけを上書き
+   const merged={...theirs};
+   for(const f of new Set([...Object.keys(old),...Object.keys(x)])){
+    if(same(old[f],x[f]))continue;
+    merged[f]=f==='exDates'?[...new Set([...(theirs.exDates||[]),...x.exDates])]:x[f];
+   }
+   result.set(k,merged);
+  }
+  out[name]=[...result.values()];
+ }
+ normalizeData(out);
+ return out;
+}
+function persist(){
  localStorage.setItem('fh-data',JSON.stringify(data));
- render();
+ localStorage.setItem('fh-base',JSON.stringify(baseData));
+}
+function setData(next,base){
+ const changed=!same(data,next);
+ data=next;baseData=clone(base);persist();
+ if(changed)render();
+}
+window.getAppData=()=>data;
+window.getBaseData=()=>clone(baseData);
+window.setBaseData=d=>{baseData=clone(d);persist()};
+window.cloneData=clone;
+window.mergeData=mergeData;
+window.hasPendingChanges=()=>!same(baseData,mergeData(baseData,data,baseData));
+window.applyRemoteData=remote=>{
+ if(!remote||typeof remote!=='object')return;
+ normalizeData(remote);
+ setData(mergeData(baseData,data,remote),remote);
+};
+window.applySaved=(sent,merged)=>setData(mergeData(sent,data,merged),merged);
+
+// この端末にしかない予定・商品（サンプルは除く）
+function localOnly(source,target){
+ const isSample=(x,list)=>x.id<100&&list.some(y=>y.id===x.id&&(y.title||y.name)===(x.title||x.name));
+ return {
+  events:source.events.filter(x=>!isSample(x,seed.events)&&!target.events.some(y=>y.id===x.id)),
+  items:source.items.filter(x=>!isSample(x,seed.items)&&!target.items.some(y=>y.id===x.id))
+ };
+}
+window.joinRoomData=remote=>{
+ normalizeData(remote);
+ const extra=localOnly(data,remote);
+ const next=clone(remote);
+ if((extra.events.length||extra.items.length)&&confirm(`この端末だけにある予定${extra.events.length}件・商品${extra.items.length}件を、家族の共有に追加しますか？\n（キャンセルすると、家族のデータに置き換わります）`)){
+  next.events.push(...extra.events);
+  next.items.push(...extra.items);
+  normalizeData(next);
+ }
+ setData(next,remote);
 };
 
 function purgeExpiredItems(){
@@ -372,7 +499,10 @@ function memberName(id){const m=findMember(id);return m?m.name:(id||'未指定')
 function memberColor(id){const m=findMember(id);return m?m.color:'#DED6C9'}
 function save(){
  localStorage.setItem('fh-data',JSON.stringify(data));
- if(window.pushToCloud)window.pushToCloud(data);
+ // 未接続の間は「未送信の変更」をためない
+ if(!localStorage.getItem('fh-room-id'))baseData=clone(data);
+ localStorage.setItem('fh-base',JSON.stringify(baseData));
+ if(window.pushToCloud)window.pushToCloud();
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function toast(t){let e=document.getElementById('toast');e.textContent=t;e.classList.remove('hidden');setTimeout(()=>e.classList.add('hidden'),2400)}
@@ -383,6 +513,12 @@ function showPage(p){
  render();
 }
 function render(){
+ const active=document.activeElement;
+ const kept=['quick-add','family-room-input','new-member-name'].map(id=>{const el=document.getElementById(id);return el&&(el===active||(id==='quick-add'&&el.value))?{id,value:el.value,focus:el===active}:null}).filter(Boolean);
+ drawPage();
+ kept.forEach(k=>{const el=document.getElementById(k.id);if(el){el.value=k.value;if(k.focus)el.focus()}});
+}
+function drawPage(){
  purgeExpiredItems();
  if(memberFilter!=='all'&&!findMember(memberFilter))memberFilter='all';
  let m=document.getElementById('main');
@@ -453,17 +589,20 @@ function formatDateJP(dateStr){
  const w=['日','月','火','水','木','金','土'][new Date(y,m-1,d).getDay()];
  return `${y}年${m}月${d}日(${w})`;
 }
+function dayBlock(label,ds){
+ const list=eventsForDate(ds);
+ return `<div class="history-day">${label} <span class="subtle">${shortDate(ds)}</span></div>${list.length?`<div class="event-list">${list.map(eventRow).join('')}</div>`:'<div class="subtle" style="padding:4px">予定はありません</div>'}`;
+}
 function homeHTML(){
- const todays=eventsForDate(iso(today));
  const preview=data.items.filter(x=>!x.done).sort((a,b)=>b.created-a.created).slice(0,5);
  return `<h1 class="page-title">おかえりなさい</h1>${isIOS()&&!isStandalone()?`<section class="card"><div class="install-guide">${iosInstallSteps()}</div></section>`:''}${filterBarHTML()}
- <div class="grid-home"><section class="card"><div class="card-head"><h2>今月のカレンダー</h2><button class="pill" onclick="showPage('calendar')">開く →</button></div>${miniCalendar()}</section>
- <section class="card"><div class="card-head"><h2>今日の予定${memberFilter!=='all'?`（${esc(memberName(memberFilter))}）`:''}</h2><span class="subtle">${todays.length}件</span></div>${todays.length?`<div class="event-list">${todays.slice(0,5).map(eventRow).join('')}</div>`:'<div class="empty">該当する予定はありません</div>'}<button class="secondary" style="width:100%;margin-top:12px" onclick="showPage('calendar')">カレンダーを見る</button></section></div>
+ <div class="grid-home"><section class="card"><div class="card-head"><h2>今日と明日の予定${memberFilter!=='all'?`（${esc(memberName(memberFilter))}）`:''}</h2><button class="primary" onclick="openEvent(null,'${iso(today)}')">＋ 予定</button></div>${dayBlock('今日',iso(today))}${dayBlock('明日',addDays(iso(today),1))}</section>
+ <section class="card"><div class="card-head"><h2>カレンダー</h2><button class="pill" onclick="showPage('calendar')">開く →</button></div>${miniCalendar()}</section></div>
  ${preview.length?`<section class="card"><div class="card-head"><h2>買い物リスト</h2><button class="pill" onclick="showPage('shopping')">すべて見る →</button></div><div class="shopping-list">${preview.map(itemRow).join('')}</div></section>`:''}`;
 }
 function miniCalendar(){
  let y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),days=[];
- for(let i=0;i<35;i++){let d=new Date(start);d.setDate(start.getDate()+i);days.push(d)}
+ for(let i=0,n=Math.ceil((first.getDay()+new Date(y,m+1,0).getDate())/7)*7;i<n;i++){let d=new Date(start);d.setDate(start.getDate()+i);days.push(d)}
  return `<div class="calendar-toolbar"><strong>${y}年 ${m+1}月</strong><div class="arrows"><button onclick="changeMonth(-1)">‹</button><button onclick="changeMonth(1)">›</button></div></div><div class="calendar">${['日','月','火','水','木','金','土'].map(x=>`<div class="dayname">${x}</div>`).join('')}${days.map(d=>{let ds=iso(d),ev=eventsForDate(ds);return `<div class="day ${d.getMonth()!==m?'other':''} ${ds===iso(today)?'today':''}" onclick="selectedDate='${ds}';showPage('calendar')"><div class="daynum">${d.getDate()}</div>${ev.slice(0,2).map(e=>`<span class="event-dot" style="background:${memberColor(e.member)}">${esc(e.title)}</span>`).join('')}${ev.length>2?`<span class="more-count">+${ev.length-2}</span>`:''}</div>`}).join('')}</div>`;
 }
 function shortDate(dateStr){const d=parseISO(dateStr);return `${d.getMonth()+1}/${d.getDate()}`}
@@ -480,7 +619,7 @@ function itemRow(x){
 }
 function calendarHTML(){
  let y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),days=[];
- for(let i=0;i<35;i++){let d=new Date(start);d.setDate(start.getDate()+i);days.push(d)}
+ for(let i=0,n=Math.ceil((first.getDay()+new Date(y,m+1,0).getDate())/7)*7;i<n;i++){let d=new Date(start);d.setDate(start.getDate()+i);days.push(d)}
  const dayEvents=eventsForDate(selectedDate);
  return `<h1 class="page-title">カレンダー</h1>
  <section class="card">
@@ -495,12 +634,17 @@ function calendarHTML(){
 }
 function selectDate(ds){selectedDate=ds;render()}
 function goToday(){month=new Date(today.getFullYear(),today.getMonth(),1);selectedDate=iso(today);render()}
-function changeMonth(n){month.setMonth(month.getMonth()+n);render()}
+function changeMonth(n){
+ month.setMonth(month.getMonth()+n);
+ const isThisMonth=month.getFullYear()===today.getFullYear()&&month.getMonth()===today.getMonth();
+ selectedDate=iso(isThisMonth?today:month);
+ render();
+}
 
 function shoppingHTML(){
  let count=data.items.filter(x=>!x.done).length;
  return `<h1 class="page-title">買い物リスト <span class="subtle">${count}件</span></h1><div class="tabs"><button class="${shoppingTab==='list'?'active':''}" onclick="shoppingTab='list';render()">買い物リスト</button><button class="${shoppingTab==='history'?'active':''}" onclick="shoppingTab='history';render()">購入履歴</button></div>
- ${shoppingTab==='list'?`<div class="list-actions" style="margin-bottom:12px"><button class="primary" onclick="openItem()">＋ 商品を追加</button><button class="secondary" onclick="favoritesSheet()">定番商品から追加</button></div>${cats.map(cat=>{let arr=data.items.filter(x=>(x.category||'その他')===cat).sort((a,b)=>(a.done-b.done)||b.created-a.created);if(!arr.length)return '';return `<section class="card"><div class="category-head" onclick="expanded['${cat}']=!expanded['${cat}'];render()"><span>${expanded[cat]?'▾':'▸'} ${cat} <span class="subtle">(${arr.length})</span></span><span class="subtle">${arr.filter(x=>!x.done).length}件 未購入</span></div>${expanded[cat]?`<div class="shopping-list">${arr.map(itemRow).join('')}</div>`:''}</section>`}).join('')||'<div class="empty">買い物リストは空です</div>'}`
+ ${shoppingTab==='list'?`<form class="quick-add" onsubmit="quickAdd(this);return false"><input id="quick-add" name="name" placeholder="商品名を入力（例：牛乳）" enterkeyhint="done" autocomplete="off"><button type="submit" class="primary">追加</button></form><div class="list-actions" style="margin-bottom:12px"><button class="secondary" onclick="openItem()">詳しく追加</button><button class="secondary" onclick="favoritesSheet()">定番商品から追加</button></div>${cats.map(cat=>{let arr=data.items.filter(x=>(x.category||'その他')===cat).sort((a,b)=>(a.done-b.done)||b.created-a.created);if(!arr.length)return '';return `<section class="card"><div class="category-head" onclick="expanded['${cat}']=!expanded['${cat}'];render()"><span>${expanded[cat]?'▾':'▸'} ${cat} <span class="subtle">(${arr.length})</span></span><span class="subtle">${arr.filter(x=>!x.done).length}件 未購入</span></div>${expanded[cat]?`<div class="shopping-list">${arr.map(itemRow).join('')}</div>`:''}</section>`}).join('')||'<div class="empty">買い物リストは空です</div>'}`
  :historyHTML()}`;
 }
 function historyHTML(){
@@ -565,8 +709,45 @@ function saveItem(form,id){
  }catch(err){console.error(err);toast('保存に失敗しました');return false}
 }
 function deleteItem(id){let x=data.items.find(x=>x.id===id);if(!x)return;data.items=data.items.filter(x=>x.id!==id);save();closeSheet();render();toast('削除しました')}
-function favoritesSheet(){openSheet(`<h2>定番商品から追加</h2><div class="shopping-list">${data.favorites.map((f,i)=>`<div class="shop-row"><span class="shop-name">${esc(f.name)}</span><span class="qty">×${f.qty||1}</span><button class="secondary" onclick="addFavorite(${i})">追加</button></div>`).join('')}</div><div class="sheet-actions"><button class="secondary" onclick="closeSheet()">閉じる</button></div>`)}
-function addFavorite(i){let f=data.favorites[i];if(data.items.some(x=>x.name.toLowerCase()===f.name.toLowerCase())&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return;data.items.push({id:Date.now(),name:f.name,qty:f.qty||1,category:f.category||'その他',assignee:'未指定',memo:'',done:false,doneAt:null,created:Date.now()});save();closeSheet();render();toast('商品を追加しました')}
+function newItem(src){
+ const now=Date.now();
+ data.items.push({id:now,name:src.name,qty:src.qty||1,category:src.category||'食品・食材',assignee:'未指定',memo:'',done:false,doneAt:null,created:now});
+ expanded[src.category||'食品・食材']=true;
+}
+const hasItem=name=>data.items.some(x=>!x.done&&String(x.name).toLowerCase()===name.toLowerCase());
+function quickAdd(form){
+ const input=form.querySelector('input');
+ const name=input.value.trim();
+ if(!name){input.focus();return}
+ if(hasItem(name)&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return;
+ // 定番や履歴にある商品は同じカテゴリーにする
+ const known=[...data.favorites,...data.history].find(x=>String(x.name).toLowerCase()===name.toLowerCase());
+ newItem({name,category:known?.category});
+ input.value='';
+ save();render();
+ document.getElementById('quick-add').focus();
+ toast(`「${name}」を追加しました`);
+}
+function favoritesSheet(){
+ openSheet(`<h2>定番商品から追加</h2><div class="shopping-list">${data.favorites.map(f=>`<div class="shop-row"><span class="shop-name">${esc(f.name)}</span><span class="qty">×${f.qty||1}</span><button class="secondary" data-name="${esc(f.name)}" onclick="addFavorite(this.dataset.name)">${hasItem(f.name)?'追加済み':'追加'}</button><button class="danger-btn" data-name="${esc(f.name)}" onclick="removeFavorite(this.dataset.name)">削除</button></div>`).join('')||'<div class="empty">定番商品はありません</div>'}</div><div class="sheet-actions"><button class="primary" onclick="closeSheet()">閉じる</button></div>`);
+}
+function refreshFavorites(){
+ const top=document.querySelector('.sheet').scrollTop;
+ favoritesSheet();
+ document.querySelector('.sheet').scrollTop=top;
+}
+function addFavorite(name){
+ const f=data.favorites.find(x=>x.name===name);
+ if(!f)return refreshFavorites();
+ if(hasItem(name)&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return;
+ newItem(f);
+ save();render();refreshFavorites();toast(`「${name}」を追加しました`);
+}
+function removeFavorite(name){
+ if(!confirm(`「${name}」を定番商品から削除しますか？`))return;
+ data.favorites=data.favorites.filter(x=>x.name!==name);
+ save();refreshFavorites();toast('定番商品から削除しました');
+}
 function readd(id){let h=data.history.find(x=>x.id===id);if(!h)return;if(data.items.some(x=>x.name.toLowerCase()===h.name.toLowerCase())&&!confirm('同じ商品名がリストにあります。別の商品として追加しますか？'))return;let fav=confirm('定番商品にも登録しますか？');data.items.push({id:Date.now(),name:h.name,qty:1,category:h.category||'その他',assignee:'未指定',memo:'',done:false,doneAt:null,created:Date.now()});if(fav&&!data.favorites.some(x=>x.name===h.name))data.favorites.push({name:h.name,qty:1,category:h.category});save();render();toast('商品を再追加しました')}
 
 // 端末の時計ダイアログを使わず、「時」「分」を一覧から選ぶ
@@ -761,27 +942,46 @@ function deleteEvent(id,occurrenceDate,form){
  save();closeSheet();render();
 }
 
-function handleConnectSync(){
+async function handleConnectSync(mode){
  const inp=document.getElementById('family-room-input');
  const roomId=inp?inp.value.trim():'';
- if(!roomId){
-  toast('家族ID（合言葉）を入力してください');
-  if(inp)inp.focus();
-  return;
- }
- if(window.connectFamilySync){
-  window.connectFamilySync(roomId,false);
-  render();
-  toast(`家族ID「${roomId}」で同期を開始しました`);
- }
+ if(!roomId){toast('家族ID（合言葉）を入力してください');if(inp)inp.focus();return}
+ if(!window.connectFamilySync)return;
+ const res=await window.connectFamilySync(roomId,mode);
+ if(!res.ok){alert(res.message);return}
+ render();
+ toast(mode==='join'?'家族の共有に参加しました':'新しい共有を作りました');
 }
 function handleDisconnectSync(){
- if(!confirm('クラウド同期を解除しますか？（端末内のデータはそのまま残ります）'))return;
- if(window.connectFamilySync){
-  window.connectFamilySync('',false);
-  render();
-  toast('クラウド同期を解除しました');
- }
+ const warn=window.hasPendingChanges()?'まだ送信できていない変更があります。\n':'';
+ if(!confirm(warn+'共有を解除しますか？（端末内のデータはそのまま残ります）'))return;
+ window.disconnectFamilySync();
+ baseData=clone(data);persist();
+ render();
+ toast('共有を解除しました');
+}
+async function exportBackup(){
+ const file=new File([JSON.stringify(data,null,1)],`family-hub-backup-${iso(new Date())}.json`,{type:'application/json'});
+ try{
+  if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]});return}
+ }catch(e){if(e.name==='AbortError')return}
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(file);a.download=file.name;a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+// 控えにあって今はない予定・商品だけを追加する
+async function importBackup(input){
+ try{
+  const old=JSON.parse(await input.files[0].text());
+  if(!Array.isArray(old.events)||!Array.isArray(old.items))throw new Error('format');
+  normalizeData(old);
+  const extra=localOnly(old,data);
+  if(!extra.events.length&&!extra.items.length){toast('追加できる予定・商品はありません');return}
+  if(!confirm(`予定${extra.events.length}件・商品${extra.items.length}件を戻しますか？`))return;
+  data.events.push(...extra.events);data.items.push(...extra.items);
+  normalizeData(data);save();render();toast('控えから戻しました');
+ }catch(e){console.error(e);toast('このファイルは読み込めません')}
+ finally{input.value=''}
 }
 
 function settingsHTML(){
@@ -790,23 +990,24 @@ function settingsHTML(){
  const sync=window.getSyncState?window.getSyncState():{hasFirebaseConfig:false,familyRoomId:''};
  return `<h1 class="page-title">設定</h1>
  <section class="card">
-  <div class="card-head"><h2>家族間のリアルタイム同期（Firebase）</h2><span class="subtle">${sync.familyRoomId?'接続中':'未接続'}</span></div>
+  <div class="card-head"><h2>家族と共有</h2><span class="subtle">${sync.familyRoomId?'共有中':'未設定'}</span></div>
   ${!sync.hasFirebaseConfig
    ?`<div class="install-guide">
-      <p><strong>Firebase読み込み中または未設定：</strong>少し待ってから画面を開き直すか、通信環境を確認してください。</p>
+      <p><strong>共有の準備中です：</strong>少し待ってから画面を開き直すか、通信環境を確認してください。</p>
      </div>`
    :`<div class="install-guide" style="margin-bottom:10px">
-      <p>家族全員のスマホで<strong>同じ「家族ID（合言葉）」</strong>を入力すると、予定や買い物リストがリアルタイムに同期されます。</p>
+      <p>最初の1人が家族IDを入力して<strong>「新しく作る」</strong>、ほかの家族は同じIDで<strong>「参加する」</strong>を押します。IDは推測されにくいものにしてください。</p>
      </div>
      <div class="add-member-box" style="margin-top:0;padding-top:0;border-top:0">
-      <input type="text" id="family-room-input" value="${esc(sync.familyRoomId)}" placeholder="家族ID（例：tanaka-family-2026）">
-      <button type="button" class="primary" onclick="handleConnectSync()">${sync.familyRoomId?'IDを変更':'同期を開始'}</button>
+      <input type="text" id="family-room-input" value="${esc(sync.familyRoomId)}" placeholder="家族ID（合言葉）" autocapitalize="off" autocorrect="off">
+      <button type="button" class="primary" onclick="handleConnectSync('join')">参加する</button>
+      <button type="button" class="secondary" onclick="handleConnectSync('create')">新しく作る</button>
       ${sync.familyRoomId?`<button type="button" class="secondary" onclick="handleDisconnectSync()">解除</button>`:''}
      </div>`
   }
  </section>
  <section class="card">
-  <div class="card-head"><h2>スマホにアプリとしてインストール</h2><span class="subtle">${standalone?'アプリ起動中':'PWA対応'}</span></div>
+  <div class="card-head"><h2>スマホにアプリとしてインストール</h2><span class="subtle">${standalone?'アプリ起動中':''}</span></div>
   ${standalone
    ?'<div class="install-guide"><p>現在、ホーム画面のアプリとして全画面起動しています。</p></div>'
    :`${deferredPrompt?'<div style="margin-bottom:10px"><button type="button" class="primary" style="width:100%" onclick="triggerInstall()">＋ アプリをインストール</button></div>':''}
@@ -841,7 +1042,9 @@ function settingsHTML(){
  <section class="card">
   <div class="card-head"><h2>データ管理</h2></div>
   <div class="settings-row"><span>購入済み商品の自動削除</span><span class="subtle">24時間後に自動削除（履歴は保持）</span></div>
-  <div class="settings-row"><span>サンプルデータに戻す</span><button class="secondary" onclick="resetData()">初期化</button></div>
+  <div class="settings-row"><span>データの控えを保存</span><button class="secondary" onclick="exportBackup()">書き出す</button></div>
+  <div class="settings-row"><span>控えから予定・商品を戻す</span><label class="secondary">ファイルを選ぶ<input type="file" accept=".json,application/json" class="hidden" onchange="importBackup(this)"></label></div>
+  <div class="settings-row"><span>この端末だけ初期化<br><span class="subtle">家族の共有データは消えません</span></span><button class="secondary" onclick="resetData()">初期化</button></div>
  </section>`;
 }
 function changeMemberColor(id,color){
@@ -887,17 +1090,10 @@ function removeMember(id){
  toast(`「${target.name}」を削除しました`);
 }
 function resetData(){
- if(!confirm('すべてのデータを初期状態に戻しますか？'))return;
- localStorage.removeItem('fh-data');
- if(window.connectFamilySync&&localStorage.getItem('fh-room-id')){
-  data=JSON.parse(JSON.stringify(seed));
-  normalizeData();
-  save();
-  render();
-  toast('初期データにリセットしました');
- }else{
-  location.reload();
- }
+ if(!confirm('この端末のデータを消し、共有を解除します。\n家族の共有データは消えません。よろしいですか？'))return;
+ if(window.disconnectFamilySync)window.disconnectFamilySync();
+ ['fh-data','fh-base','fh-room-id'].forEach(k=>localStorage.removeItem(k));
+ location.reload();
 }
 
 setInterval(()=>{if(purgeExpiredItems())render()},60*1000);
