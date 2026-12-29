@@ -885,6 +885,15 @@ function resetData(){
  }
 }
 
+// Android：時刻・日付欄の文字部分をタップしても選択画面が出ない場合があるため、明示的に開く
+if(/Android/i.test(navigator.userAgent)){
+ document.addEventListener('click',e=>{
+  const input=e.target;
+  if(!(input instanceof HTMLInputElement)||(input.type!=='time'&&input.type!=='date'))return;
+  if(input.disabled||typeof input.showPicker!=='function')return;
+  try{input.showPicker()}catch(err){console.warn('showPicker:',err)}
+ });
+}
 setInterval(()=>{if(purgeExpiredItems())render()},60*1000);
 render();
 </script>
